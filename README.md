@@ -38,6 +38,9 @@
 VRMNailAttacher/
 ├── README.md               # プロジェクト概要・ドキュメント（本ファイル）
 ├── AGENTS.md               # AIエージェント・開発者向けガイドライン
+├── tasks/                  # Gemini Tasks 連動の自動改善・Tripo 3D アセット生成仕様
+│   ├── README.md           # 自動改善・3D 生成ワークフロー仕様書
+│   └── tripo3d/            # Tripo CLI 出力先（ローカル保管）
 └── app/                    # Webアプリケーション本体（Vue.jsプロジェクト）
     ├── .node-version       # 推奨 Node.js バージョン
     ├── package.json        # 依存パッケージ定義・実行スクリプト
