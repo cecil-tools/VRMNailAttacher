@@ -271,9 +271,10 @@ export class SceneManager {
   }
 
   /**
-   * ネイルフォト用に手元と爪全体（およびフェイス周り）が美しく中央に収まるようカメラを自動フォーカス
+   * ネイルフォト・手元アップ用に手元と爪全体（およびフェイス周り）が美しく中央に収まるようカメラを自動フォーカス
+   * @param closeUp true の場合、配信時の手元アップ確認向けに近接・やや見下ろしのアングルでフレーミング
    */
-  public focusOnHand(hand: 'right' | 'left' | 'both' | 'face' = 'right', vrm?: any): void {
+  public focusOnHand(hand: 'right' | 'left' | 'both' | 'face' = 'right', vrm?: any, closeUp = false): void {
     if (!vrm || !vrm.humanoid) {
       this.updateCamera(hand === 'left' ? 'leftHand' : 'rightHand', 'normal');
       return;
@@ -385,13 +386,15 @@ export class SceneManager {
 
         const height = combinedBox.max.y - combinedBox.min.y;
         const width = combinedBox.max.x - combinedBox.min.x;
-        // 両手の幅と高さが余裕を持って収まる距離（最小0.62m）
-        const distance = Math.max(0.62, Math.max(height * 2.4, width * 1.5));
+        // 両手の幅と高さが余裕を持って収まる距離（closeUp 時は近接フレーミング）
+        const distance = closeUp
+          ? Math.max(0.42, Math.max(height * 1.8, width * 1.25))
+          : Math.max(0.62, Math.max(height * 2.4, width * 1.5));
 
         this.camera.position.set(
           bothCenter.x,
-          bothCenter.y + distance * 0.02,
-          bothCenter.z + distance * 0.999
+          bothCenter.y + distance * (closeUp ? 0.22 : 0.02),
+          bothCenter.z + distance * (closeUp ? 0.97 : 0.999)
         );
         this.controls.update();
         return;
@@ -407,15 +410,16 @@ export class SceneManager {
     const { center, box } = handData;
     this.controls.target.copy(center);
 
-    // 手のサイズに応じた最適な撮影距離（手と爪が上下左右に十分な余白をもって美しく収まる距離）
+    // 手のサイズに応じた最適な撮影距離（closeUp 時は配信時の手元アップ確認用に近接フォーカス）
     const handHeight = box.max.y - box.min.y;
-    // FOV 40° において手（約20cm）がフレーム高さの約50〜55%を占める距離（上下に約20〜25%ずつの優雅なマージンを確保）
-    const distance = Math.max(0.48, handHeight * 2.3);
+    const distance = closeUp
+      ? Math.max(0.30, handHeight * 1.65)
+      : Math.max(0.48, handHeight * 2.3);
 
     this.camera.position.set(
       center.x,
-      center.y + distance * 0.02,
-      center.z + distance * 0.999
+      center.y + distance * (closeUp ? 0.20 : 0.02),
+      center.z + distance * (closeUp ? 0.97 : 0.999)
     );
     this.controls.update();
   }

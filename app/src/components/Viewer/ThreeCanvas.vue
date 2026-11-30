@@ -27,6 +27,59 @@
       </div>
     </div>
 
+    <!-- Viewport Top-Left: VRM 1.0 / 0.x Compatibility Badge & Stream Hand-Check Bar -->
+    <div class="viewport-top-left">
+      <div class="vrm-compat-badge" :title="$t('viewport.vrmCompatTitle')">
+        <span class="vrm-compat-badge__dot" aria-hidden="true"></span>
+        <span class="vrm-compat-badge__label">{{ $t('viewport.vrmCompatBadge') }}</span>
+        <span
+          v-if="currentVrmFormatLabel"
+          class="vrm-compat-badge__active"
+        >
+          {{ currentVrmFormatLabel }}
+        </span>
+      </div>
+
+      <div class="stream-hand-check" role="group" :aria-label="$t('viewport.streamCheckLabel')">
+        <button
+          type="button"
+          class="stream-check-btn stream-check-btn--camera"
+          :title="$t('viewport.titleHandCloseUp')"
+          @click="focusCurrentHandCloseUp"
+        >
+          <span>{{ $t('viewport.handCloseUp') }}</span>
+        </button>
+        <div class="stream-check-divider"></div>
+        <button
+          type="button"
+          class="stream-check-btn"
+          :class="{ 'stream-check-btn--active': currentPose === 'streamMic' }"
+          :title="$t('viewport.titlePoseMicHold')"
+          @click="setPose('streamMic')"
+        >
+          <span>{{ $t('viewport.poseMicHold') }}</span>
+        </button>
+        <button
+          type="button"
+          class="stream-check-btn"
+          :class="{ 'stream-check-btn--active': currentPose === 'streamPeace' }"
+          :title="$t('viewport.titlePosePeace')"
+          @click="setPose('streamPeace')"
+        >
+          <span>{{ $t('viewport.posePeace') }}</span>
+        </button>
+        <button
+          type="button"
+          class="stream-check-btn"
+          :class="{ 'stream-check-btn--active': currentPose === 'streamController' }"
+          :title="$t('viewport.titlePoseController')"
+          @click="setPose('streamController')"
+        >
+          <span>{{ $t('viewport.poseController') }}</span>
+        </button>
+      </div>
+    </div>
+
     <!-- Viewport Controls Overlay (Floating) -->
     <div class="viewport-toolbar">
       <!-- Target Focus Group -->
@@ -242,9 +295,18 @@ export default class ThreeCanvas extends Vue {
     return `${this.$t('poses.title')}`;
   }
 
+  get currentVrmFormatLabel(): string {
+    const ver = this.$store.state.currentMeta?.vrmFormatVersion;
+    if (ver === '1.0' || ver === '0.x') {
+      return `VRM ${ver}`;
+    }
+    return '';
+  }
+
   get categories(): Array<{ id: PoseCategory; labelKey: string }> {
     return [
       { id: 'all', labelKey: 'poses.catAll' },
+      { id: 'stream', labelKey: 'poses.catStream' },
       { id: 'salon', labelKey: 'poses.catSalon' },
       { id: 'face', labelKey: 'poses.catFace' },
       { id: 'cute', labelKey: 'poses.catCute' },
@@ -832,6 +894,28 @@ export default class ThreeCanvas extends Vue {
     return null;
   }
 
+  /**
+   * 現在のポーズに合わせて配信確認用の手元アップカメラへフォーカス
+   */
+  public focusCurrentHandCloseUp(): void {
+    const vrm = this.vrmLoader.currentVRM;
+    if (!this.sceneManager || !vrm) return;
+
+    const info = POSE_LIST.find((p) => p.id === this.currentPose);
+    let targetHand: 'right' | 'left' | 'both' = 'both';
+    if (info && (info.cameraFocus === 'right' || info.cameraFocus === 'left' || info.cameraFocus === 'both')) {
+      targetHand = info.cameraFocus;
+    } else if (this.currentFocus === 'leftHand') {
+      targetHand = 'left';
+    } else if (this.currentFocus === 'rightHand') {
+      targetHand = 'right';
+    }
+
+    this.currentFocus = targetHand === 'left' ? 'leftHand' : targetHand === 'right' ? 'rightHand' : 'hands';
+    this.sceneManager.currentFocus = this.currentFocus;
+    this.sceneManager.focusOnHand(targetHand, vrm, true);
+  }
+
   public async setPose(pose: PoseType) {
     this.currentPose = pose;
     const vrm = this.vrmLoader.currentVRM;
@@ -844,7 +928,7 @@ export default class ThreeCanvas extends Vue {
       if (this.sceneManager) {
         const info = POSE_LIST.find((p) => p.id === pose);
         if (info) {
-          this.sceneManager.focusOnHand(info.cameraFocus, vrm);
+          this.sceneManager.focusOnHand(info.cameraFocus, vrm, Boolean(info.closeUp));
         } else if (this.currentFocus === 'fingertip') {
           this.focusFinger();
         } else if (this.currentFocus === 'leftHand') {
@@ -986,8 +1070,8 @@ export default class ThreeCanvas extends Vue {
       return exportedBlob;
     } finally {
       // ポーズを元に戻す
-      if (previousPose === 'nail') {
-        this.vrmLoader.applyNailInspectionPose(vrm);
+      if (previousPose !== 'tpose') {
+        await this.poseManager.applyPose(vrm, previousPose);
         vrm.scene.updateMatrixWorld(true);
       }
     }
@@ -1126,6 +1210,144 @@ export default class ThreeCanvas extends Vue {
     height: 100%;
     background: $accent-gradient;
     transition: width 0.2s ease;
+  }
+}
+
+/* Viewport Top-Left: VRM Compatibility Badge & Stream Hand-Check Controls */
+.viewport-top-left {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none;
+
+  @media (max-width: $breakpoint-mobile) {
+    top: 10px;
+    left: 10px;
+    gap: 6px;
+    max-width: calc(100% - 148px);
+  }
+}
+
+.vrm-compat-badge {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(185, 155, 248, 0.45);
+  border-radius: $radius-full;
+  padding: 5px 12px;
+  font-size: 11px;
+  font-weight: 700;
+  color: $text-primary;
+  box-shadow: 0 4px 12px rgba(185, 155, 248, 0.18);
+  user-select: none;
+  white-space: nowrap;
+
+  @media (max-width: $breakpoint-mobile) {
+    padding: 4px 9px;
+    font-size: 10px;
+    gap: 5px;
+  }
+
+  &__dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #34d399 0%, #10b981 100%);
+    box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
+    flex-shrink: 0;
+  }
+
+  &__label {
+    letter-spacing: 0.01em;
+  }
+
+  &__active {
+    padding: 1px 7px;
+    border-radius: $radius-full;
+    background: $accent-gradient;
+    color: #ffffff;
+    font-size: 10px;
+    font-weight: 800;
+    line-height: 1.4;
+  }
+}
+
+.stream-hand-check {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(14px);
+  border: 1px solid $border-medium;
+  border-radius: 16px;
+  padding: 5px 8px;
+  box-shadow: 0 6px 18px rgba(230, 140, 165, 0.2);
+
+  @media (max-width: $breakpoint-mobile) {
+    padding: 4px 6px;
+    gap: 3px;
+    border-radius: 12px;
+  }
+}
+
+.stream-check-divider {
+  width: 1px;
+  height: 14px;
+  background-color: $border-subtle;
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+.stream-check-btn {
+  padding: 5px 10px;
+  border-radius: $radius-full;
+  font-size: 11px;
+  font-weight: 700;
+  color: $text-secondary;
+  background: transparent;
+  transition: all $transition-fast;
+  white-space: nowrap;
+  cursor: pointer;
+
+  @media (max-width: $breakpoint-mobile) {
+    padding: 4px 8px;
+    font-size: 10px;
+  }
+
+  &:hover {
+    color: $accent-pink;
+    background: $bg-tertiary;
+  }
+
+  &--camera {
+    color: $accent-pink;
+    background: rgba(255, 117, 151, 0.12);
+
+    &:hover {
+      background: rgba(255, 117, 151, 0.22);
+      color: $accent-pink;
+    }
+  }
+
+  &--active {
+    color: #ffffff;
+    background: $accent-gradient;
+    box-shadow: 0 2px 8px rgba(255, 117, 151, 0.35);
+
+    &:hover {
+      background: $accent-gradient-hover;
+      color: #ffffff;
+    }
   }
 }
 

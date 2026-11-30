@@ -3,11 +3,14 @@ import { VRM } from '@pixiv/three-vrm';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRMAnimationLoaderPlugin, createVRMAnimationClip, VRMAnimation } from '@pixiv/three-vrm-animation';
 
-export type PoseCategory = 'all' | 'salon' | 'face' | 'cute' | 'basic';
+export type PoseCategory = 'all' | 'stream' | 'salon' | 'face' | 'cute' | 'basic';
 
 export type PoseType =
   | 'tpose'
   | 'nail'
+  | 'streamMic'
+  | 'streamPeace'
+  | 'streamController'
   | 'photoRight'
   | 'photoLeft'
   | 'photoBoth'
@@ -28,9 +31,15 @@ export interface PoseInfo {
   category: PoseCategory;
   icon: string;
   cameraFocus: 'right' | 'left' | 'both' | 'face';
+  closeUp?: boolean;
 }
 
 export const POSE_LIST: PoseInfo[] = [
+  // 配信・手元アップ確認（指曲げポーズ）
+  { id: 'streamMic', labelKey: 'poses.streamMic', category: 'stream', icon: '', cameraFocus: 'right', closeUp: true },
+  { id: 'streamPeace', labelKey: 'poses.streamPeace', category: 'stream', icon: '', cameraFocus: 'right', closeUp: true },
+  { id: 'streamController', labelKey: 'poses.streamController', category: 'stream', icon: '', cameraFocus: 'both', closeUp: true },
+
   // サロン・両手見せ系
   { id: 'salonCupped', labelKey: 'poses.salonCupped', category: 'salon', icon: '', cameraFocus: 'both' },
   { id: 'salonChestCross', labelKey: 'poses.salonChestCross', category: 'salon', icon: '', cameraFocus: 'both' },
@@ -108,6 +117,21 @@ export class VRMPoseManager {
     if (poseType === 'nail') {
       // 作業用の手開きポーズ（ボーン直指定）
       this.applyNailInspectionPose(vrm);
+      return;
+    }
+
+    if (poseType === 'streamMic') {
+      this.applyMicHoldPose(vrm);
+      return;
+    }
+
+    if (poseType === 'streamPeace') {
+      this.applyPeacePose(vrm);
+      return;
+    }
+
+    if (poseType === 'streamController') {
+      this.applyControllerHoldPose(vrm);
       return;
     }
 
@@ -217,31 +241,172 @@ export class VRMPoseManager {
   }
 
   /**
+   * VRM 1.0 かどうかを判定
+   */
+  private isVRM1(vrm: VRM): boolean {
+    const rawMeta = vrm.meta as any;
+    return rawMeta?.metaVersion === '1' || ('name' in (rawMeta || {}) && 'authors' in (rawMeta || {}));
+  }
+
+  /**
+   * VRM 1.0 基準のローカル回転角を、対象モデルの規格（VRM 1.0 / VRM 0.x）に合わせて適用
+   * VRM 0.x は Y 軸 180° 回転系のため (rx, ry, rz) -> (-rx, +ry, -rz) に変換する
+   */
+  private setBoneRotation(
+    vrm: VRM,
+    isV1: boolean,
+    boneName: string,
+    rx: number,
+    ry: number,
+    rz: number
+  ): void {
+    const bone = vrm.humanoid?.getNormalizedBoneNode(boneName as any);
+    if (!bone) return;
+    const sign = isV1 ? 1 : -1;
+    bone.rotation.set(sign * rx, ry, sign * rz);
+  }
+
+  /**
+   * 指3関節に曲げ角を一括適用（VRM 1.0 基準: 左手は -Z、右手は +Z で内側へ曲がる）
+   */
+  private setFingerCurl(
+    vrm: VRM,
+    isV1: boolean,
+    side: 'left' | 'right',
+    finger: 'Index' | 'Middle' | 'Ring' | 'Little',
+    proximalCurl: number,
+    intermediateCurl: number,
+    distalCurl: number,
+    spreadY = 0
+  ): void {
+    const curlDir = side === 'left' ? -1 : 1;
+    this.setBoneRotation(vrm, isV1, `${side}${finger}Proximal`, 0, spreadY, curlDir * proximalCurl);
+    this.setBoneRotation(vrm, isV1, `${side}${finger}Intermediate`, 0, 0, curlDir * intermediateCurl);
+    this.setBoneRotation(vrm, isV1, `${side}${finger}Distal`, 0, 0, curlDir * distalCurl);
+  }
+
+  /**
    * ネイル編集作業用の手開きポーズ
    */
   private applyNailInspectionPose(vrm: VRM): void {
     if (!vrm.humanoid) return;
     this.resetToTPose(vrm);
 
-    const rawMeta = vrm.meta as any;
-    const isV1 = rawMeta?.metaVersion === '1' || ('name' in (rawMeta || {}) && 'authors' in (rawMeta || {}));
+    const isV1 = this.isVRM1(vrm);
+    this.setBoneRotation(vrm, isV1, 'leftUpperArm', 0.0, -0.25, -1.05);
+    this.setBoneRotation(vrm, isV1, 'rightUpperArm', 0.0, 0.25, 1.05);
+    this.setBoneRotation(vrm, isV1, 'leftLowerArm', 0.0, -0.65, 0.0);
+    this.setBoneRotation(vrm, isV1, 'rightLowerArm', 0.0, 0.65, 0.0);
+    vrm.update(0);
+    vrm.scene.updateMatrixWorld(true);
+  }
 
-    const leftUpperArm = vrm.humanoid.getNormalizedBoneNode('leftUpperArm');
-    const rightUpperArm = vrm.humanoid.getNormalizedBoneNode('rightUpperArm');
-    const leftLowerArm = vrm.humanoid.getNormalizedBoneNode('leftLowerArm');
-    const rightLowerArm = vrm.humanoid.getNormalizedBoneNode('rightLowerArm');
+  /**
+   * 配信確認用: マイク持ちポーズ（右手でマイクを握り、爪の見え方を確認）
+   */
+  private applyMicHoldPose(vrm: VRM): void {
+    if (!vrm.humanoid) return;
+    this.resetToTPose(vrm);
 
-    if (isV1) {
-      if (leftUpperArm) leftUpperArm.rotation.set(0.0, -0.25, -1.05);
-      if (rightUpperArm) rightUpperArm.rotation.set(0.0, 0.25, 1.05);
-      if (leftLowerArm) leftLowerArm.rotation.set(0.0, -0.65, 0.0);
-      if (rightLowerArm) rightLowerArm.rotation.set(0.0, 0.65, 0.0);
-    } else {
-      if (leftUpperArm) leftUpperArm.rotation.set(0.0, -0.25, 1.05);
-      if (rightUpperArm) rightUpperArm.rotation.set(0.0, 0.25, -1.05);
-      if (leftLowerArm) leftLowerArm.rotation.set(0.0, -0.65, 0.0);
-      if (rightLowerArm) rightLowerArm.rotation.set(0.0, 0.65, 0.0);
-    }
+    const isV1 = this.isVRM1(vrm);
+
+    // 右腕: 胸〜口元付近へ持ち上げ、指先側がカメラに見えやすい手首角に調整
+    this.setBoneRotation(vrm, isV1, 'rightUpperArm', 0.25, 0.35, 0.95);
+    this.setBoneRotation(vrm, isV1, 'rightLowerArm', 0.0, 1.35, 0.25);
+    this.setBoneRotation(vrm, isV1, 'rightHand', -0.35, 0.15, -0.15);
+
+    // 右指: マイクグリップを握るカーブ
+    this.setFingerCurl(vrm, isV1, 'right', 'Index', 0.95, 1.05, 0.65);
+    this.setFingerCurl(vrm, isV1, 'right', 'Middle', 1.05, 1.15, 0.70);
+    this.setFingerCurl(vrm, isV1, 'right', 'Ring', 1.10, 1.15, 0.75);
+    this.setFingerCurl(vrm, isV1, 'right', 'Little', 1.05, 1.10, 0.70);
+    this.setBoneRotation(vrm, isV1, 'rightThumbMetacarpal', 0.25, 0.45, -0.15);
+    this.setBoneRotation(vrm, isV1, 'rightThumbProximal', 0.0, 0.35, 0.25);
+    this.setBoneRotation(vrm, isV1, 'rightThumbDistal', 0.0, 0.25, 0.35);
+
+    // 左腕: 自然に下ろして軽く指を添える
+    this.setBoneRotation(vrm, isV1, 'leftUpperArm', 0.0, -0.15, -1.15);
+    this.setBoneRotation(vrm, isV1, 'leftLowerArm', 0.0, -0.35, 0.0);
+    this.setFingerCurl(vrm, isV1, 'left', 'Index', 0.22, 0.25, 0.15);
+    this.setFingerCurl(vrm, isV1, 'left', 'Middle', 0.26, 0.28, 0.18);
+    this.setFingerCurl(vrm, isV1, 'left', 'Ring', 0.30, 0.32, 0.20);
+    this.setFingerCurl(vrm, isV1, 'left', 'Little', 0.34, 0.35, 0.22);
+
+    vrm.update(0);
+    vrm.scene.updateMatrixWorld(true);
+  }
+
+  /**
+   * 配信確認用: ピースサインポーズ（人差し指・中指を立てて配信映えを確認）
+   */
+  private applyPeacePose(vrm: VRM): void {
+    if (!vrm.humanoid) return;
+    this.resetToTPose(vrm);
+
+    const isV1 = this.isVRM1(vrm);
+
+    // 右腕: 胸前で軽く立ててピースサインを見せる
+    this.setBoneRotation(vrm, isV1, 'rightUpperArm', 0.15, 0.25, 0.85);
+    this.setBoneRotation(vrm, isV1, 'rightLowerArm', 0.0, 1.45, 0.45);
+    this.setBoneRotation(vrm, isV1, 'rightHand', -0.45, 0.10, -0.12);
+
+    // 人差し指・中指を V 字に広げ、薬指・小指・親指を折り込む
+    this.setFingerCurl(vrm, isV1, 'right', 'Index', 0.04, 0.04, 0.04, 0.16);
+    this.setFingerCurl(vrm, isV1, 'right', 'Middle', 0.04, 0.04, 0.04, -0.16);
+    this.setFingerCurl(vrm, isV1, 'right', 'Ring', 1.35, 1.35, 0.85);
+    this.setFingerCurl(vrm, isV1, 'right', 'Little', 1.35, 1.35, 0.85);
+    this.setBoneRotation(vrm, isV1, 'rightThumbMetacarpal', 0.30, 0.65, 0.20);
+    this.setBoneRotation(vrm, isV1, 'rightThumbProximal', 0.0, 0.45, 0.35);
+    this.setBoneRotation(vrm, isV1, 'rightThumbDistal', 0.0, 0.35, 0.45);
+
+    // 左腕: 自然にリラックス
+    this.setBoneRotation(vrm, isV1, 'leftUpperArm', 0.0, -0.15, -1.15);
+    this.setBoneRotation(vrm, isV1, 'leftLowerArm', 0.0, -0.35, 0.0);
+    this.setFingerCurl(vrm, isV1, 'left', 'Index', 0.22, 0.25, 0.15);
+    this.setFingerCurl(vrm, isV1, 'left', 'Middle', 0.26, 0.28, 0.18);
+    this.setFingerCurl(vrm, isV1, 'left', 'Ring', 0.30, 0.32, 0.20);
+    this.setFingerCurl(vrm, isV1, 'left', 'Little', 0.34, 0.35, 0.22);
+
+    vrm.update(0);
+    vrm.scene.updateMatrixWorld(true);
+  }
+
+  /**
+   * 配信確認用: ゲームコントローラー持ちポーズ（両手でグリップ・トリガーを構える）
+   */
+  private applyControllerHoldPose(vrm: VRM): void {
+    if (!vrm.humanoid) return;
+    this.resetToTPose(vrm);
+
+    const isV1 = this.isVRM1(vrm);
+
+    // 両腕: 体の前でゲームパッドを構える位置へ
+    this.setBoneRotation(vrm, isV1, 'leftUpperArm', 0.15, -0.25, -1.05);
+    this.setBoneRotation(vrm, isV1, 'rightUpperArm', 0.15, 0.25, 1.05);
+    this.setBoneRotation(vrm, isV1, 'leftLowerArm', 0.0, -1.05, 0.0);
+    this.setBoneRotation(vrm, isV1, 'rightLowerArm', 0.0, 1.05, 0.0);
+    this.setBoneRotation(vrm, isV1, 'leftHand', -0.25, -0.20, 0.10);
+    this.setBoneRotation(vrm, isV1, 'rightHand', -0.25, 0.20, -0.10);
+
+    // 人差し指: トリガーに添える緩やかな曲げ / 中指〜小指: グリップを握る曲げ
+    this.setFingerCurl(vrm, isV1, 'left', 'Index', 0.45, 0.55, 0.35);
+    this.setFingerCurl(vrm, isV1, 'left', 'Middle', 0.95, 1.10, 0.70);
+    this.setFingerCurl(vrm, isV1, 'left', 'Ring', 1.10, 1.15, 0.75);
+    this.setFingerCurl(vrm, isV1, 'left', 'Little', 1.15, 1.15, 0.75);
+    this.setBoneRotation(vrm, isV1, 'leftThumbMetacarpal', 0.15, -0.25, -0.10);
+    this.setBoneRotation(vrm, isV1, 'leftThumbProximal', 0.0, -0.15, -0.25);
+    this.setBoneRotation(vrm, isV1, 'leftThumbDistal', 0.0, -0.10, -0.30);
+
+    this.setFingerCurl(vrm, isV1, 'right', 'Index', 0.45, 0.55, 0.35);
+    this.setFingerCurl(vrm, isV1, 'right', 'Middle', 0.95, 1.10, 0.70);
+    this.setFingerCurl(vrm, isV1, 'right', 'Ring', 1.10, 1.15, 0.75);
+    this.setFingerCurl(vrm, isV1, 'right', 'Little', 1.15, 1.15, 0.75);
+    this.setBoneRotation(vrm, isV1, 'rightThumbMetacarpal', 0.15, 0.25, 0.10);
+    this.setBoneRotation(vrm, isV1, 'rightThumbProximal', 0.0, 0.15, 0.25);
+    this.setBoneRotation(vrm, isV1, 'rightThumbDistal', 0.0, 0.10, 0.30);
+
+    vrm.update(0);
+    vrm.scene.updateMatrixWorld(true);
   }
 
   public getCurrentPose(): PoseType {
