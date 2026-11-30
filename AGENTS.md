@@ -35,7 +35,26 @@
 | `npm run lint` | ESLint によるコード検証 | |
 | `npm run deploy`| Firebase へのデプロイ | `npm run build && firebase deploy` |
 
+---
 
+## 3D アセット生成ツール（Tripo CLI）
+
+本環境では、テキストプロンプトや画像から 3D モデル（GLB / FBX / OBJ / STL 等）の生成・テクスチャ適用・変換・メッシュ処理を行う **`tripo` CLI**（`tripo-cli`）を利用できます。
+※`npm` コマンドとは異なり、`app/` に限らずリポジトリルート等から直接実行可能です。
+
+| コマンド | 説明 | 備考 |
+| :--- | :--- | :--- |
+| `tripo doctor` | 環境・認証・ネットワーク・残高の診断 | 実行前やエラー時の確認 |
+| `tripo balance` | 利用可能なクレジット残高の確認 | |
+| `tripo make "<prompt>" --dry-run --json` | 実行プラン・パラメータの事前検証 | クレジット消費なし |
+| `tripo make "<prompt>" -o <dir> --json --yes` | テキスト／画像から 3D モデルを生成 | 指定先へモデル・`preview.png`・`task.json` を出力 |
+| `tripo docs` | エージェント向け詳細リファレンスを表示 | `tripo docs --topic commands/<name>` で個別参照可能 |
+
+- **事前検証とコスト確認**: `tripo make` 等の生成・加工コマンドはクレジットを消費します。実行前に `--dry-run --json` でプランやパラメータを検証し、意図しないクレジット消費を避けてください。
+- **品質確認**: 生成後は出力された `preview.png` で品質を確認してください。
+- **詳細仕様**: モデル指定（`--model`）、シナリオプリセット（`--for`）、チェーン処理（`--then`）、エラーコード対応などの詳細は `tripo docs` を参照してください。
+
+---
 
 ## Git・コミット規約
 
