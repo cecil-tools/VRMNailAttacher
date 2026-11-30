@@ -23,9 +23,18 @@
         <div class="export-status-bar">
           <span
             class="status-chip status-chip--nails"
-            :class="{ 'status-chip--warning': attachedCount === 0 }"
+            :class="{ 'status-chip--warning': attachedCount === 0 && attachedRingCount === 0 }"
           >
-            💅 {{ attachedCount }} / 10本
+            💅 {{ $t('exportModal.nailsCount', { count: attachedCount }) }}
+          </span>
+          <span
+            class="status-chip"
+            :class="{ 'status-chip--rings': attachedRingCount > 0 }"
+          >
+            💍 {{ $t('exportModal.ringsCount', { count: attachedRingCount }) }}
+            <template v-if="attachedRingTriangles > 0">
+              (+{{ attachedRingTriangles.toLocaleString() }} tris)
+            </template>
           </span>
           <span class="status-chip status-chip--format">VRM {{ vrmVersion || '0.x' }}</span>
           <span class="status-chip status-chip--shader">
@@ -33,8 +42,8 @@
           </span>
         </div>
 
-        <div v-if="attachedCount === 0" class="alert-box alert-box--warning">
-          {{ $t('exportModal.warningNoNails') }}
+        <div v-if="attachedCount === 0 && attachedRingCount === 0" class="alert-box alert-box--warning">
+          {{ $t('exportModal.warningNoAttachments') }}
         </div>
 
         <!-- Primary Field: Filename -->
@@ -136,6 +145,8 @@ export default class ExportModal extends Vue {
   @Prop({ type: String, default: '' }) readonly defaultAuthors!: string;
   @Prop({ type: String, default: '0.x' }) readonly vrmVersion!: string;
   @Prop({ type: Number, default: 0 }) readonly attachedCount!: number;
+  @Prop({ type: Number, default: 0 }) readonly attachedRingCount!: number;
+  @Prop({ type: Number, default: 0 }) readonly attachedRingTriangles!: number;
   @Prop({ type: String, default: 'mtoon' }) readonly materialType!: string;
   @Prop({ type: Boolean, default: false }) readonly isExporting!: boolean;
   @Prop({ type: String, default: '' }) readonly errorMessage!: string;
@@ -161,7 +172,13 @@ export default class ExportModal extends Vue {
     const baseName = this.defaultModelName
       ? this.defaultModelName.replace(/\.vrm$/i, '')
       : (this.defaultTitle || 'avatar');
-    this.fileName = `${baseName}_with_nails.vrm`;
+    let suffix = '_with_nails';
+    if (this.attachedCount > 0 && this.attachedRingCount > 0) {
+      suffix = '_with_nails_and_rings';
+    } else if (this.attachedCount === 0 && this.attachedRingCount > 0) {
+      suffix = '_with_rings';
+    }
+    this.fileName = `${baseName}${suffix}.vrm`;
     this.avatarTitle = this.defaultTitle || baseName;
     this.avatarAuthors = this.defaultAuthors || '';
     this.showAdvanced = false;
@@ -350,6 +367,13 @@ export default class ExportModal extends Vue {
     background: rgba(16, 185, 129, 0.08);
     border-color: rgba(16, 185, 129, 0.25);
     color: #059669;
+    font-weight: 700;
+  }
+
+  &--rings {
+    background: rgba(126, 203, 248, 0.14);
+    border-color: rgba(96, 165, 250, 0.35);
+    color: #2563eb;
     font-weight: 700;
   }
 
