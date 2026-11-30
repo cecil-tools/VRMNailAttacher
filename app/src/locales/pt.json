@@ -343,6 +343,9 @@
     "scaleTitle": "Escala de Tamanho",
     "scaleRadius": "Diâmetro do Aro (X/Y):",
     "scaleBandWidth": "Largura da Faixa (Z):",
-    "invalidFileAlert": "Selecione um arquivo no formato .glb ou .gltf."
+    "invalidFileAlert": "Selecione um arquivo no formato .glb ou .gltf.",
+    "presets": {
+      "simpleSilver": "Anel Prata Simples"
+    }
   }
 }

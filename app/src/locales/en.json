@@ -343,6 +343,9 @@
     "scaleTitle": "Size Scale",
     "scaleRadius": "Ring Diameter (X/Y):",
     "scaleBandWidth": "Band Width (Z):",
-    "invalidFileAlert": "Please select a .glb or .gltf file."
+    "invalidFileAlert": "Please select a .glb or .gltf file.",
+    "presets": {
+      "simpleSilver": "Simple Silver Ring"
+    }
   }
 }
