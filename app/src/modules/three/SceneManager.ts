@@ -18,6 +18,8 @@ export class SceneManager {
   private animationFrameId: number | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private updateCallbacks: Array<(delta: number) => void> = [];
+  private pmremGenerator: THREE.PMREMGenerator | null = null;
+  private envRenderTarget: THREE.WebGLRenderTarget | null = null;
 
   public currentVRM: VRM | null = null;
   public currentFocus: FocusTarget = 'leftHand';
@@ -56,8 +58,9 @@ export class SceneManager {
     this.controls.maxDistance = 15.0;
     this.controls.maxPolarAngle = Math.PI / 2 + 0.2;
 
-    // 5. Lights
+    // 5. Lights & Procedural IBL (PBR 金属マテリアル用環境マップ)
     this.setupLights();
+    this.setupEnvironmentMap();
 
     // 6. Grid Helper
     this.gridHelper = new THREE.GridHelper(10, 20, 0xff7597, 0xf0d5de);
@@ -93,6 +96,60 @@ export class SceneManager {
     const rimLight = new THREE.DirectionalLight(0xffe3e3, 0.8);
     rimLight.position.set(0, 2.0, -2.5);
     this.scene.add(rimLight);
+  }
+
+  /**
+   * 指輪などの高メタルネス PBR マテリアル（銀・金・宝石）が真上視点でも明るく美しく反射するよう、
+   * 360° ジュエリースタジオソフトボックス環境マップをプロシージャル生成する
+   * （既存アバターの見た目に干渉しないよう scene.environment へは直接適用せず参照 API で提供）
+   */
+  private setupEnvironmentMap(): void {
+    try {
+      this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+      this.pmremGenerator.compileEquirectangularShader();
+
+      const studioScene = new THREE.Scene();
+      studioScene.background = new THREE.Color(0xeef2f7);
+
+      const disposables: Array<{ dispose: () => void }> = [];
+
+      const addPanel = (
+        color: number,
+        w: number,
+        h: number,
+        pos: [number, number, number],
+        lookAt: [number, number, number] = [0, 0, 0]
+      ) => {
+        const geom = new THREE.PlaneGeometry(w, h);
+        const mat = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
+        const mesh = new THREE.Mesh(geom, mat);
+        mesh.position.set(pos[0], pos[1], pos[2]);
+        mesh.lookAt(lookAt[0], lookAt[1], lookAt[2]);
+        studioScene.add(mesh);
+        disposables.push(geom, mat);
+      };
+
+      // 真上・斜め上を明るく包む大型ソフトボックス（銀の黒ずみ防止）
+      addPanel(0xffffff, 18, 18, [0, 8, 0]);
+      addPanel(0xffffff, 14, 10, [7, 5, 7]);
+      addPanel(0xfff5fa, 14, 10, [-7, 5, 7]);
+      addPanel(0xf0f7ff, 14, 10, [0, 5, -9]);
+      addPanel(0xe6ecf5, 18, 18, [0, -8, 0]);
+
+      // 金属の立体感とコントラストを出す細いダークアクセント帯
+      addPanel(0x4b5563, 14, 1.4, [0, 1.2, 9]);
+      addPanel(0x4b5563, 14, 1.4, [9, 1.2, 0]);
+      addPanel(0x4b5563, 14, 1.4, [-9, 1.2, 0]);
+
+      this.envRenderTarget = this.pmremGenerator.fromScene(studioScene, 0.03);
+      disposables.forEach((d) => d.dispose());
+    } catch (err) {
+      console.warn('[SceneManager] Failed to initialize studio IBL:', err);
+    }
+  }
+
+  public getEnvironmentMap(): THREE.Texture | null {
+    return this.envRenderTarget ? this.envRenderTarget.texture : null;
   }
 
   private setupResizeObserver(): void {
@@ -500,6 +557,14 @@ export class SceneManager {
     }
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
+    }
+    if (this.envRenderTarget) {
+      this.envRenderTarget.dispose();
+      this.envRenderTarget = null;
+    }
+    if (this.pmremGenerator) {
+      this.pmremGenerator.dispose();
+      this.pmremGenerator = null;
     }
     this.controls.dispose();
     this.renderer.dispose();
