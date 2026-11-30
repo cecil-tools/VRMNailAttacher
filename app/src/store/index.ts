@@ -2,6 +2,7 @@ import Vue from 'vue';
 import Vuex from 'vuex';
 import { VRMModelMeta } from '@/modules/vrm/VRMLoader';
 import { nailModule, NailState } from './modules/nail';
+import { ringModule, RingState } from './modules/ring';
 
 Vue.use(Vuex);
 
@@ -22,6 +23,7 @@ export interface RootState {
   cameraPreset: 'full' | 'upper' | 'hands' | 'leftHand' | 'rightHand' | 'top';
   showGrid: boolean;
   nail?: NailState;
+  ring?: RingState;
 }
 
 export default new Vuex.Store<RootState>({
@@ -81,6 +83,7 @@ export default new Vuex.Store<RootState>({
   },
   actions: {},
   modules: {
-    nail: nailModule
+    nail: nailModule,
+    ring: ringModule
   }
 });

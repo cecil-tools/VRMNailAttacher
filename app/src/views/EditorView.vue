@@ -49,6 +49,7 @@
           ref="threeCanvas"
           @vrm-loaded="onVrmLoaded"
           @capture="onCanvasCapture"
+          @ring-glb-dropped="activeControlTab = 'ring'"
         />
 
         <!-- Viewport Top Actions (Capture & Mobile View Toggle) -->
@@ -153,9 +154,31 @@
           </div>
         </div>
 
-        <!-- Section 3: Nail Controls -->
+        <!-- Section 3: Nail & Ring Controls -->
         <div class="editor-sidebar__section">
+          <div class="sidebar-feature-tabs">
+            <button
+              type="button"
+              class="sidebar-feature-tab"
+              :class="{ 'sidebar-feature-tab--active': activeControlTab === 'nail' }"
+              @click="activeControlTab = 'nail'"
+            >
+              <span>{{ $t('sidebarTabs.nail') }}</span>
+              <span v-if="isNailAttached" class="sidebar-feature-tab__badge">10</span>
+            </button>
+            <button
+              type="button"
+              class="sidebar-feature-tab"
+              :class="{ 'sidebar-feature-tab--active': activeControlTab === 'ring' }"
+              @click="activeControlTab = 'ring'"
+            >
+              <span>{{ $t('sidebarTabs.ring') }}</span>
+              <span v-if="ringAttachedCount > 0" class="sidebar-feature-tab__badge">{{ ringAttachedCount }}</span>
+            </button>
+          </div>
+
           <NailControlPanel
+            v-show="activeControlTab === 'nail'"
             @request-attach="onRequestAttach"
             @request-detach="onRequestDetach"
             @select-finger="onSelectFinger"
@@ -170,6 +193,18 @@
             @morph-change="onMorphChange"
             @morph-reset="onMorphReset"
             @profile-applied="onProfileApplied"
+          />
+
+          <RingControlPanel
+            v-show="activeControlTab === 'ring'"
+            @upload-ring-glb="onUploadRingGlb"
+            @attach-ring="onAttachRing"
+            @detach-ring="onDetachRing"
+            @detach-all-rings="onDetachAllRings"
+            @select-ring-finger="onSelectRingFinger"
+            @focus-ring-finger="onFocusRingFinger"
+            @change-ring-segment="onChangeRingSegment"
+            @ring-transform-change="onRingTransformChange"
           />
         </div>
 
@@ -391,6 +426,8 @@
       :default-authors="currentMeta ? currentMeta.authors : ''"
       :vrm-version="currentMeta ? currentMeta.vrmFormatVersion : '0.x'"
       :attached-count="attachedNailCount"
+      :attached-ring-count="attachedRingCount"
+      :attached-ring-triangles="attachedRingTriangles"
       :material-type="currentMaterialType"
       :is-exporting="isExporting"
       :error-message="exportErrorMessage"
@@ -415,6 +452,7 @@
 import { Component, Vue, Ref, Watch } from 'vue-property-decorator';
 import ThreeCanvas from '@/components/Viewer/ThreeCanvas.vue';
 import NailControlPanel from '@/components/Sidebar/NailControlPanel.vue';
+import RingControlPanel from '@/components/Sidebar/RingControlPanel.vue';
 import ExportModal, { ExportFormPayload } from '@/components/Modal/ExportModal.vue';
 import CaptureModal from '@/components/Modal/CaptureModal.vue';
 import { PresetModel } from '@/store';
@@ -426,6 +464,7 @@ import { SUPPORTED_LOCALES, setAppLocale, SupportedLocale } from '@/plugins/i18n
   components: {
     ThreeCanvas,
     NailControlPanel,
+    RingControlPanel,
     ExportModal,
     CaptureModal
   }
@@ -440,7 +479,16 @@ export default class EditorView extends Vue {
   private captureBlob: Blob | null = null;
   private captureTransparent = false;
   private activeHelpTab: 'guide' | 'camera' | 'fitting' | 'texture' = 'guide';
+  private activeControlTab: 'nail' | 'ring' = 'nail';
   private isMobileFullscreen3D = false;
+
+  get isNailAttached(): boolean {
+    return !!this.$store.state.nail?.isAttached;
+  }
+
+  get ringAttachedCount(): number {
+    return this.$store.getters['ring/attachedCount'] || 0;
+  }
 
   get currentLocale(): string {
     return this.$i18n.locale;
@@ -611,12 +659,78 @@ export default class EditorView extends Vue {
     }
   }
 
+  // Ring GLB Controls
+  private async onUploadRingGlb(payload: { file: File; fingerId: FingerId }) {
+    if (this.threeCanvas) {
+      await this.threeCanvas.uploadAndAttachRing(payload.file, payload.fingerId);
+    }
+  }
+
+  private async onAttachRing(payload: { fingerId: FingerId; assetId: string }) {
+    if (this.threeCanvas) {
+      const ok = await this.threeCanvas.attachRing(payload.fingerId, payload.assetId);
+      if (ok) {
+        this.threeCanvas.focusRingFinger(payload.fingerId);
+      }
+    }
+  }
+
+  private onDetachRing(fingerId: FingerId) {
+    if (this.threeCanvas) {
+      this.threeCanvas.detachRing(fingerId);
+    }
+  }
+
+  private onDetachAllRings() {
+    if (this.threeCanvas) {
+      this.threeCanvas.detachAllRings();
+    }
+  }
+
+  private onSelectRingFinger(fingerId: FingerId) {
+    if (this.threeCanvas) {
+      const currentFocus = this.threeCanvas.getCurrentFocus();
+      if (currentFocus === 'leftHand') {
+        if (!fingerId.startsWith('left')) {
+          this.threeCanvas.focusHand('right');
+        }
+        return;
+      } else if (currentFocus === 'rightHand') {
+        if (!fingerId.startsWith('right')) {
+          this.threeCanvas.focusHand('left');
+        }
+        return;
+      }
+      this.threeCanvas.focusRingFinger(fingerId);
+    }
+  }
+
+  private onFocusRingFinger(fingerId: FingerId) {
+    if (this.threeCanvas) {
+      this.threeCanvas.focusRingFinger(fingerId);
+    }
+  }
+
+  private async onChangeRingSegment(payload: { fingerId: FingerId }) {
+    if (this.threeCanvas) {
+      await this.threeCanvas.changeRingSegment(payload.fingerId);
+    }
+  }
+
+  private onRingTransformChange(fingerId: FingerId) {
+    if (this.threeCanvas) {
+      this.threeCanvas.updateRingTransform(fingerId);
+    }
+  }
+
   // VRM Export
   private showExportModal = false;
 
   private isExporting = false;
   private exportErrorMessage = '';
   private attachedNailCount = 0;
+  private attachedRingCount = 0;
+  private attachedRingTriangles = 0;
 
   get currentMaterialType(): NailMaterialType {
     return this.$store.state.nail?.materialType || 'mtoon';
@@ -634,6 +748,8 @@ export default class EditorView extends Vue {
   private openExportModal(): void {
     this.exportErrorMessage = '';
     this.attachedNailCount = this.threeCanvas ? this.threeCanvas.getAttachedNailCount() : 0;
+    this.attachedRingCount = this.threeCanvas ? this.threeCanvas.getAttachedRingCount() : 0;
+    this.attachedRingTriangles = this.threeCanvas ? this.threeCanvas.getAttachedRingTriangles() : 0;
     this.showExportModal = true;
   }
 
@@ -1570,6 +1686,52 @@ export default class EditorView extends Vue {
 
   li strong {
     color: $text-primary;
+  }
+}
+
+.sidebar-feature-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  margin-bottom: 12px;
+  background: $bg-tertiary;
+  border: 1px solid $border-subtle;
+  border-radius: $radius-md;
+}
+
+.sidebar-feature-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 8px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: $text-secondary;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all $transition-fast;
+
+  &:hover {
+    color: $text-primary;
+  }
+
+  &--active {
+    background: #ffffff;
+    color: $accent-pink;
+    box-shadow: $shadow-sm;
+  }
+
+  &__badge {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: $radius-full;
+    background: rgba(255, 117, 151, 0.14);
+    color: $accent-pink;
   }
 }
 </style>

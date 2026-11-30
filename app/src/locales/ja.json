@@ -27,7 +27,7 @@
     "format": "規格:"
   },
   "viewport": {
-    "dragDropOverlay": "VRM ファイルをここにドロップしてください",
+    "dragDropOverlay": "VRM アバター または 指輪 GLB ファイルをここにドロップしてください",
     "loading": "読み込み中...",
     "focusHands": "手もと",
     "focusFingertip": "指さき",
@@ -245,7 +245,9 @@
     "shader": "質感シェーダー",
     "unselected": "未選択",
     "nailsCount": "{count} / 10 本",
+    "ringsCount": "{count} 個",
     "warningNoNails": "ネイルが1本も装着されていません。元のアバターデータのみで出力されます。",
+    "warningNoAttachments": "ネイル・指輪がどちらも装着されていません。元のアバターデータのみで出力されます。",
     "filenameLabel": "出力ファイル名 (.vrm)",
     "avatarTitleLabel": "アバター名 (Title)",
     "avatarAuthorLabel": "作者名 (Author)",
@@ -306,5 +308,41 @@
     "templateListUV": "UV展開マップ (PNG): 爪のポリゴン境界線・展開図ガイド",
     "templateListPsd": "編集用テンプレート (PSD): レイヤー分けされたPhotoshop元データ",
     "templateNote": "※ Photoshop, CLIP STUDIO PAINT, Procreate, ibisPaint 等のペイントアプリで開いて自由にイラストやパーツを描き込み、PNG保存してアップロードしてください。"
+  },
+  "sidebarTabs": {
+    "nail": "ネイル",
+    "ring": "指輪 (GLB)"
+  },
+  "ringPanel": {
+    "title": "指輪 (GLB) 設定",
+    "statusAttached": "装着中 ({count}個)",
+    "statusUnattached": "未装着",
+    "detachAll": "すべて外す",
+    "noAvatarHint": "先に VRM アバターを読み込むと、指輪 GLB を指ボーンへ自動装着できます。",
+    "loadingModel": "指輪 GLB を読み込み・解析中...",
+    "stepModel": "1. 指輪 GLB をえらぶ / 読み込む",
+    "presetBadge": "サンプル",
+    "uploadBadge": "アップロード",
+    "uploadGlbBtn": "＋ ローカルの GLB を読み込む",
+    "uploadGlbHint": "Tripo 3D 出力 (.glb / .gltf) をドロップまたは選択",
+    "stepFinger": "2. 装着する指をえらぶ",
+    "focusFinger": "指をみる",
+    "focusFingerTitle": "選択中の指の付け根へカメラをフォーカス",
+    "symmetry": "左右をあわせる",
+    "symmetryTitle": "左手・右手の同じ指へ対称装着・位置調整を同期します",
+    "attachBtn": "この指に装着する",
+    "replaceBtn": "選択モデルに差し替え",
+    "refitBtn": "自動フィット再適用",
+    "detachBtn": "外す",
+    "jointLabel": "装着位置:",
+    "jointProximal": "根元 (基節骨)",
+    "jointIntermediate": "関節 (中節骨)",
+    "stepAdjust": "3. 位置・向き・サイズ調整",
+    "resetTransform": "↺ リセット",
+    "quickRotateTitle": "向きを 90° 回転（穴の向き補正）",
+    "scaleTitle": "サイズ倍率",
+    "scaleRadius": "リング径 (内径/外径):",
+    "scaleBandWidth": "帯幅 (厚み):",
+    "invalidFileAlert": "GLB または glTF 形式（.glb / .gltf）のファイルを選択してください。"
   }
 }
