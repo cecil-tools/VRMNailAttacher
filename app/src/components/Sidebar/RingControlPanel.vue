@@ -54,13 +54,13 @@
               <img
                 v-if="asset.previewUrl"
                 :src="asset.previewUrl"
-                :alt="asset.name"
+                :alt="getAssetDisplayName(asset)"
                 class="ring-asset-item__img"
               />
               <span v-else class="ring-asset-item__placeholder">💍</span>
             </div>
             <div class="ring-asset-item__info">
-              <span class="ring-asset-item__name">{{ asset.name }}</span>
+              <span class="ring-asset-item__name">{{ getAssetDisplayName(asset) }}</span>
               <span class="ring-asset-item__meta">
                 {{ asset.source === 'preset' ? $t('ringPanel.presetBadge') : $t('ringPanel.uploadBadge') }}
                 <template v-if="asset.triangleCount">
@@ -461,6 +461,13 @@ export default class RingControlPanel extends Vue {
   private isFingerAttached(fingerId: FingerId): boolean {
     const slot = this.$store.state.ring?.slots?.[fingerId];
     return !!(slot && slot.enabled && slot.assetId);
+  }
+
+  private getAssetDisplayName(asset: RingAssetMeta): string {
+    if (asset.nameKey && this.$te(asset.nameKey)) {
+      return this.$t(asset.nameKey) as string;
+    }
+    return asset.name;
   }
 
   private switchHand(side: HandSide): void {

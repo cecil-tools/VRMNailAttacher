@@ -24,6 +24,7 @@ export interface RingTransform {
 export interface RingAssetMeta {
   id: string;
   name: string;
+  nameKey?: string;
   source: RingAssetSource;
   url: string;
   previewUrl?: string;
@@ -99,12 +100,13 @@ export function createPresetRings(): RingAssetMeta[] {
   const base = process.env.BASE_URL || '/';
   return [
     {
-      id: 'winter_crescent_ring',
-      name: 'ウィンター・星月クリスタルリング',
+      id: 'simple_silver_ring',
+      name: 'シンプルシルバーリング',
+      nameKey: 'ringPanel.presets.simpleSilver',
       source: 'preset',
-      url: `${base}models/ring/winter_crescent_ring/model.glb`,
-      previewUrl: `${base}models/ring/winter_crescent_ring/preview.png`,
-      triangleCount: 3025,
+      url: `${base}models/ring/simple_silver_ring/model.glb`,
+      previewUrl: `${base}models/ring/simple_silver_ring/preview.png`,
+      triangleCount: 1536,
     },
   ];
 }

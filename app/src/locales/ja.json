@@ -343,6 +343,9 @@
     "scaleTitle": "サイズ倍率",
     "scaleRadius": "リング径 (内径/外径):",
     "scaleBandWidth": "帯幅 (厚み):",
-    "invalidFileAlert": "GLB または glTF 形式（.glb / .gltf）のファイルを選択してください。"
+    "invalidFileAlert": "GLB または glTF 形式（.glb / .gltf）のファイルを選択してください。",
+    "presets": {
+      "simpleSilver": "シンプルシルバーリング"
+    }
   }
 }
