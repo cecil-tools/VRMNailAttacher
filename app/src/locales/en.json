@@ -27,7 +27,7 @@
     "format": "Format:"
   },
   "viewport": {
-    "dragDropOverlay": "Drop VRM file here",
+    "dragDropOverlay": "Drop a VRM avatar or Ring GLB file here",
     "loading": "Loading...",
     "focusHands": "hands",
     "focusFingertip": "fingertip",
@@ -245,7 +245,9 @@
     "shader": "Material Shader",
     "unselected": "None Selected",
     "nailsCount": "{count} / 10",
+    "ringsCount": "{count}",
     "warningNoNails": "No nails are attached. The original avatar will be exported as-is.",
+    "warningNoAttachments": "No nails or rings are attached. The original avatar will be exported as-is.",
     "filenameLabel": "Output Filename (.vrm)",
     "avatarTitleLabel": "Avatar Title",
     "avatarAuthorLabel": "Author",
@@ -306,5 +308,41 @@
     "templateListUV": "UV Map (PNG): Polygon wireframe guide",
     "templateListPsd": "Template (PSD): Layered Photoshop project file",
     "templateNote": "Open in Photoshop, CLIP STUDIO PAINT, Procreate, or ibisPaint, paint your designs, and export as PNG to upload."
+  },
+  "sidebarTabs": {
+    "nail": "Nails",
+    "ring": "Rings (GLB)"
+  },
+  "ringPanel": {
+    "title": "Ring (GLB) Settings",
+    "statusAttached": "Attached ({count})",
+    "statusUnattached": "Not Attached",
+    "detachAll": "Remove All",
+    "noAvatarHint": "Load a VRM avatar first to auto-attach 3D ring GLB models to finger bones.",
+    "loadingModel": "Loading & analyzing ring GLB...",
+    "stepModel": "1. Choose or Upload Ring GLB",
+    "presetBadge": "Sample",
+    "uploadBadge": "Uploaded",
+    "uploadGlbBtn": "+ Load Local GLB",
+    "uploadGlbHint": "Drop or select a Tripo 3D output (.glb / .gltf)",
+    "stepFinger": "2. Choose Finger",
+    "focusFinger": "focus finger",
+    "focusFingerTitle": "Focus camera on the selected finger base",
+    "symmetry": "mirror symmetry",
+    "symmetryTitle": "Sync ring attachment and adjustments symmetrically across both hands",
+    "attachBtn": "Attach to Finger",
+    "replaceBtn": "Replace with Selected",
+    "refitBtn": "Re-apply Auto Fit",
+    "detachBtn": "Remove",
+    "jointLabel": "Joint:",
+    "jointProximal": "Base (Proximal)",
+    "jointIntermediate": "Middle (Midi)",
+    "stepAdjust": "3. Position, Rotation & Size",
+    "resetTransform": "↺ Reset",
+    "quickRotateTitle": "Quick 90° Rotate (Fix Hole Axis)",
+    "scaleTitle": "Size Scale",
+    "scaleRadius": "Ring Diameter (X/Y):",
+    "scaleBandWidth": "Band Width (Z):",
+    "invalidFileAlert": "Please select a .glb or .gltf file."
   }
 }

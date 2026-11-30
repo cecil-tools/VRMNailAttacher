@@ -209,6 +209,9 @@ import {
 } from '@/modules/nail/types';
 import { VRMExporter, VRMExportOptions } from '@/modules/vrm/VRMExporter';
 import { VRMPoseManager, PoseType, POSE_LIST, PoseInfo, PoseCategory } from '@/modules/vrm/VRMPoseManager';
+import { RingModelLoader } from '@/modules/ring/RingModelLoader';
+import { RingAttacher } from '@/modules/ring/RingAttacher';
+import { RingAssetMeta, RING_BONE_TARGETS } from '@/modules/ring/types';
 
 @Component
 export default class ThreeCanvas extends Vue {
@@ -220,6 +223,8 @@ export default class ThreeCanvas extends Vue {
   private nailModelLoader: NailModelLoader = new NailModelLoader();
   private nailAttacher: NailAttacher = new NailAttacher();
   private loadedNailAssets: Map<FingerId, LoadedNailAsset> | null = null;
+  private ringModelLoader: RingModelLoader = new RingModelLoader();
+  private ringAttacher: RingAttacher = new RingAttacher();
 
   private isDragging = false;
   private currentFocus: FocusTarget = 'leftHand';
@@ -320,8 +325,9 @@ export default class ThreeCanvas extends Vue {
         message: `${name} を読み込み中...`
       });
 
-      // 既存のネイルとモデルをアンロード
+      // 既存のネイル・指輪とモデルをアンロード
       this.nailAttacher.detachAll();
+      this.ringAttacher.detachAll();
       if (this.vrmLoader.currentVRM) {
         this.sceneManager.scene.remove(this.vrmLoader.currentVRM.scene);
         this.vrmLoader.unload();
@@ -354,6 +360,8 @@ export default class ThreeCanvas extends Vue {
       if (this.$store.state.nail?.isAttached) {
         await this.attachNails();
       }
+      // 有効な指輪スロットがあれば新モデルへ再アタッチ
+      await this.reAttachAllRings();
 
       // アバター読み込み後の初期カメラ位置を「左手, 真上, 指先にフォーカス」に設定
       const currentTarget = this.getCurrentTargetFingerId();
@@ -382,6 +390,7 @@ export default class ThreeCanvas extends Vue {
       });
 
       this.nailAttacher.detachAll();
+      this.ringAttacher.detachAll();
       if (this.vrmLoader.currentVRM) {
         this.sceneManager.scene.remove(this.vrmLoader.currentVRM.scene);
         this.vrmLoader.unload();
@@ -407,6 +416,7 @@ export default class ThreeCanvas extends Vue {
       if (this.$store.state.nail?.isAttached) {
         await this.attachNails();
       }
+      await this.reAttachAllRings();
 
       // アバター読み込み後の初期カメラ位置を「左手, 真上, 指先にフォーカス」に設定
       const currentTarget = this.getCurrentTargetFingerId();
@@ -796,6 +806,11 @@ export default class ThreeCanvas extends Vue {
    * 現在選択中の指先または指定の指先へカメラをフォーカス
    */
   public focusFinger(fingerId?: FingerId): void {
+    if (!fingerId && !this.nailAttacher.isAttached() && this.ringAttacher.getAttachedCount() > 0) {
+      const ringFinger: FingerId = this.$store.state.ring?.selectedFinger || 'leftRing';
+      this.focusRingFinger(ringFinger);
+      return;
+    }
     const targetFingerId: FingerId = fingerId || this.getCurrentTargetFingerId();
     this.currentFocus = 'fingertip';
     const worldPos = this.getFingerTipPosition(targetFingerId);
@@ -889,6 +904,9 @@ export default class ThreeCanvas extends Vue {
 
   public changeAngle(angle: ViewAngle) {
     this.currentAngle = angle;
+    if (this.sceneManager) {
+      this.sceneManager.currentAngle = angle;
+    }
     if (this.currentFocus === 'fingertip') {
       this.focusFinger();
     } else if (this.currentFocus === 'leftHand') {
@@ -929,10 +947,19 @@ export default class ThreeCanvas extends Vue {
     if (!files || files.length === 0) return;
 
     const file = files[0];
-    if (file.name.toLowerCase().endsWith('.vrm')) {
+    const lowerName = file.name.toLowerCase();
+    if (lowerName.endsWith('.vrm')) {
       this.loadModelFromFile(file);
+    } else if (lowerName.endsWith('.glb') || lowerName.endsWith('.gltf')) {
+      if (!this.vrmLoader.currentVRM) {
+        alert('先に VRM アバターを読み込んでから指輪 GLB をドロップしてください。');
+        return;
+      }
+      const targetFinger: FingerId = this.$store.state.ring?.selectedFinger || 'leftRing';
+      this.uploadAndAttachRing(file, targetFinger);
+      this.$emit('ring-glb-dropped');
     } else {
-      alert('VRM形式（.vrm）のファイルをドロップしてください。');
+      alert('VRM（.vrm）または 指輪 GLB（.glb / .gltf）ファイルをドロップしてください。');
     }
   }
 
@@ -942,6 +969,177 @@ export default class ThreeCanvas extends Vue {
 
   public getAttachedNailCount(): number {
     return this.nailAttacher.getAllAttached().size;
+  }
+
+  public getAttachedRingCount(): number {
+    return this.ringAttacher.getAttachedCount();
+  }
+
+  public getAttachedRingTriangles(): number {
+    return this.ringAttacher.getTotalAttachedTriangles();
+  }
+
+  /**
+   * 指輪 GLB を指定指（左右対称時は反対側の指も含む）へ装着
+   */
+  public async attachRing(fingerId: FingerId, assetId: string): Promise<boolean> {
+    const vrm = this.vrmLoader.currentVRM;
+    if (!vrm) return false;
+
+    const meta: RingAssetMeta | undefined = this.$store.getters['ring/getAssetById'](assetId);
+    if (!meta) return false;
+
+    try {
+      this.$store.commit('ring/setLoading', true);
+      const loaded = await this.ringModelLoader.loadAsset(meta);
+      this.$store.commit('ring/updateAssetTriangleCount', {
+        id: meta.id,
+        triangleCount: loaded.analysis.triangleCount,
+      });
+
+      this.$store.commit('ring/attachToFinger', { fingerId, assetId });
+
+      const envMap = this.sceneManager?.getEnvironmentMap() || null;
+      const slots = this.$store.state.ring.slots;
+      this.ringAttacher.attachRing(vrm, fingerId, slots[fingerId], this.ringModelLoader, envMap);
+
+      if (this.$store.state.ring.symmetrySync) {
+        const oppId = getOppositeFinger(fingerId);
+        this.ringAttacher.attachRing(vrm, oppId, slots[oppId], this.ringModelLoader, envMap);
+      }
+
+      return true;
+    } catch (err: any) {
+      console.error('Failed to attach ring GLB:', err);
+      alert('指輪 GLB の読み込み・装着に失敗しました: ' + (err.message || '不明なエラー'));
+      return false;
+    } finally {
+      this.$store.commit('ring/setLoading', false);
+    }
+  }
+
+  /**
+   * ローカルの指輪 GLB ファイルを読み込み、指定指へ装着してフォーカス
+   */
+  public async uploadAndAttachRing(file: File, fingerId: FingerId): Promise<boolean> {
+    if (!this.vrmLoader.currentVRM) {
+      alert('先に VRM アバターを読み込んでください。');
+      return false;
+    }
+
+    try {
+      this.$store.commit('ring/setLoading', true);
+      const loaded = await this.ringModelLoader.loadFromFile(file);
+      this.$store.commit('ring/addUploadedRing', loaded.meta);
+      const ok = await this.attachRing(fingerId, loaded.meta.id);
+      if (ok) {
+        this.focusRingFinger(fingerId);
+      }
+      return ok;
+    } catch (err: any) {
+      console.error('Failed to load uploaded ring GLB:', err);
+      alert('指輪 GLB ファイルの読み込みに失敗しました: ' + (err.message || '不明なエラー'));
+      return false;
+    } finally {
+      this.$store.commit('ring/setLoading', false);
+    }
+  }
+
+  /**
+   * ストア上で有効になっている全指輪スロットを現在の VRM へ再アタッチ
+   */
+  public async reAttachAllRings(): Promise<void> {
+    const vrm = this.vrmLoader.currentVRM;
+    const ringState = this.$store.state.ring;
+    if (!vrm || !ringState) return;
+
+    const envMap = this.sceneManager?.getEnvironmentMap() || null;
+    for (const fingerId of ALL_FINGER_IDS) {
+      const slot = ringState.slots[fingerId];
+      if (!slot || !slot.enabled || !slot.assetId) continue;
+      const meta: RingAssetMeta | undefined = this.$store.getters['ring/getAssetById'](slot.assetId);
+      if (!meta) continue;
+      try {
+        await this.ringModelLoader.loadAsset(meta);
+        this.ringAttacher.attachRing(vrm, fingerId, slot, this.ringModelLoader, envMap);
+      } catch (err) {
+        console.warn(`[ThreeCanvas] Failed to re-attach ring on ${fingerId}:`, err);
+      }
+    }
+  }
+
+  public detachRing(fingerId: FingerId): void {
+    this.$store.commit('ring/detachFromFinger', fingerId);
+    this.ringAttacher.detachRing(fingerId);
+    if (this.$store.state.ring?.symmetrySync) {
+      this.ringAttacher.detachRing(getOppositeFinger(fingerId));
+    }
+  }
+
+  public detachAllRings(): void {
+    this.$store.commit('ring/detachAll');
+    this.ringAttacher.detachAll();
+  }
+
+  public async changeRingSegment(fingerId: FingerId): Promise<void> {
+    const vrm = this.vrmLoader.currentVRM;
+    const ringState = this.$store.state.ring;
+    if (!vrm || !ringState) return;
+
+    const envMap = this.sceneManager?.getEnvironmentMap() || null;
+    const slot = ringState.slots[fingerId];
+    if (slot && slot.enabled && slot.assetId) {
+      this.ringAttacher.attachRing(vrm, fingerId, slot, this.ringModelLoader, envMap);
+    }
+
+    if (ringState.symmetrySync) {
+      const oppId = getOppositeFinger(fingerId);
+      const oppSlot = ringState.slots[oppId];
+      if (oppSlot && oppSlot.enabled && oppSlot.assetId) {
+        this.ringAttacher.attachRing(vrm, oppId, oppSlot, this.ringModelLoader, envMap);
+      }
+    }
+  }
+
+  public updateRingTransform(fingerId: FingerId): void {
+    const ringState = this.$store.state.ring;
+    if (!ringState) return;
+
+    const slot = ringState.slots[fingerId];
+    if (slot) {
+      this.ringAttacher.updateTransform(fingerId, slot.transform);
+    }
+    if (ringState.symmetrySync) {
+      const oppId = getOppositeFinger(fingerId);
+      const oppSlot = ringState.slots[oppId];
+      if (oppSlot) {
+        this.ringAttacher.updateTransform(oppId, oppSlot.transform);
+      }
+    }
+  }
+
+  public focusRingFinger(fingerId: FingerId): void {
+    if (!this.sceneManager) return;
+    const attachedPos = this.ringAttacher.getRingWorldPosition(fingerId);
+    if (attachedPos) {
+      this.currentFocus = 'fingertip';
+      this.sceneManager.focusOnPoint(attachedPos, 0.18);
+      return;
+    }
+
+    const vrm = this.vrmLoader.currentVRM;
+    if (!vrm || !vrm.humanoid) return;
+    const boneName = RING_BONE_TARGETS[fingerId].proximal.primary;
+    const node =
+      vrm.humanoid.getRawBoneNode(boneName as any) ||
+      vrm.humanoid.getNormalizedBoneNode(boneName as any);
+    if (node) {
+      node.updateWorldMatrix(true, false);
+      const pos = new THREE.Vector3();
+      node.getWorldPosition(pos);
+      this.currentFocus = 'fingertip';
+      this.sceneManager.focusOnPoint(pos, 0.2);
+    }
   }
 
   /**
@@ -967,6 +1165,7 @@ export default class ThreeCanvas extends Vue {
 
     try {
       const attachedNails = this.nailAttacher.getAllAttached();
+      const attachedRings = this.ringAttacher.getAllAttached();
       const meta = this.$store.state.currentMeta;
       const exportOptions: VRMExportOptions = {
         avatarTitle: options?.avatarTitle || meta?.title,
@@ -980,7 +1179,8 @@ export default class ThreeCanvas extends Vue {
         rawBuffer,
         vrm,
         attachedNails,
-        exportOptions
+        exportOptions,
+        attachedRings
       );
 
       return exportedBlob;
@@ -996,6 +1196,8 @@ export default class ThreeCanvas extends Vue {
 
   private cleanup() {
     this.nailAttacher.detachAll();
+    this.ringAttacher.detachAll();
+    this.ringModelLoader.dispose();
     if (this.vrmLoader.currentVRM && this.sceneManager) {
       this.sceneManager.scene.remove(this.vrmLoader.currentVRM.scene);
       this.vrmLoader.unload();

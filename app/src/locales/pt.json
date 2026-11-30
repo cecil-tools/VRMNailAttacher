@@ -27,7 +27,7 @@
     "format": "Formato:"
   },
   "viewport": {
-    "dragDropOverlay": "Solte o arquivo VRM aqui",
+    "dragDropOverlay": "Solte um avatar VRM ou anel GLB aqui",
     "loading": "Carregando...",
     "focusHands": "mãos",
     "focusFingertip": "ponta do dedo",
@@ -245,7 +245,9 @@
     "shader": "Shader do Material",
     "unselected": "Nenhum Selecionado",
     "nailsCount": "{count} / 10",
+    "ringsCount": "{count}",
     "warningNoNails": "Nenhuma unha fixada. O avatar original será exportado como está.",
+    "warningNoAttachments": "Nenhuma unha ou anel fixado. O avatar original será exportado como está.",
     "filenameLabel": "Nome do arquivo (.vrm)",
     "avatarTitleLabel": "Título do Avatar",
     "avatarAuthorLabel": "Autor",
@@ -306,5 +308,41 @@
     "templateListUV": "Mapa UV (PNG): Guia de contorno dos polígonos",
     "templateListPsd": "Modelo PSD: Arquivo em camadas para Photoshop",
     "templateNote": "Abra no Photoshop, CLIP STUDIO PAINT, Procreate ou ibisPaint, desenhe sua arte e salve como PNG para enviar."
+  },
+  "sidebarTabs": {
+    "nail": "Unhas",
+    "ring": "Anéis (GLB)"
+  },
+  "ringPanel": {
+    "title": "Configurações de Anel (GLB)",
+    "statusAttached": "Fixados ({count})",
+    "statusUnattached": "Não fixado",
+    "detachAll": "Remover Todos",
+    "noAvatarHint": "Carregue um avatar VRM primeiro para fixar modelos 3D de anéis GLB nos dedos.",
+    "loadingModel": "Carregando e analisando anel GLB...",
+    "stepModel": "1. Escolher ou Enviar Anel GLB",
+    "presetBadge": "Amostra",
+    "uploadBadge": "Enviado",
+    "uploadGlbBtn": "+ Carregar GLB Local",
+    "uploadGlbHint": "Arraste ou selecione um arquivo .glb / .gltf do Tripo 3D",
+    "stepFinger": "2. Escolher Dedo",
+    "focusFinger": "focar dedo",
+    "focusFingerTitle": "Centralizar a câmera na base do dedo selecionado",
+    "symmetry": "espelhar lados",
+    "symmetryTitle": "Sincronizar fixação e ajustes simetricamente entre ambas as mãos",
+    "attachBtn": "Fixar neste Dedo",
+    "replaceBtn": "Substituir pelo Selecionado",
+    "refitBtn": "Reaplicar Ajuste Auto",
+    "detachBtn": "Remover",
+    "jointLabel": "Posição:",
+    "jointProximal": "Base (Proximal)",
+    "jointIntermediate": "Meio (Intermédio)",
+    "stepAdjust": "3. Posição, Ângulo e Tamanho",
+    "resetTransform": "↺ Redefinir",
+    "quickRotateTitle": "Girar 90° (Corrigir Eixo do Aro)",
+    "scaleTitle": "Escala de Tamanho",
+    "scaleRadius": "Diâmetro do Aro (X/Y):",
+    "scaleBandWidth": "Largura da Faixa (Z):",
+    "invalidFileAlert": "Selecione um arquivo no formato .glb ou .gltf."
   }
 }
