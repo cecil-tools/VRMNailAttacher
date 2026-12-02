@@ -11,7 +11,7 @@ flowchart TD
     A["Gemini Tasks: スプレッドシート更新"] --> S["定期トリガー (macOS launchd / 手動 CLI)"]
     S --> M["tasks/scripts/monitor.py (ロック・事前診断・worktree隔離)"]
     M --> B["Antigravity CLI (agy -p + gemini-tasks-sync スキル)"]
-    B --> C["フロー1: gsheets CLI で 2 シート読込・未処理行抽出"]
+    B --> C["フロー1: google-sheets MCP (get_values) で 2 シート読込・未処理行抽出"]
     C --> D["フロー2: 日次改善ログ 処理"]
     C --> E["フロー3: Tripo 3D指輪素材 処理"]
 
@@ -39,8 +39,12 @@ flowchart TD
 
 ### 1. `日次改善ログ` シート（ヘッダー: 4 行目 / データ: 5 行目〜）
 
-```bash
-gsheets readonly read 1djuftSRE3BKV3Mx43btpW_6Vcqr71QCnNg9s1F-Q3Ww "'日次改善ログ'!A4:I" --json
+```json
+// MCP: google-sheets / get_values
+{
+  "spreadsheetId": "1djuftSRE3BKV3Mx43btpW_6Vcqr71QCnNg9s1F-Q3Ww",
+  "range": "'日次改善ログ'!A4:I"
+}
 ```
 
 | 列 | 列名 | 種別 | 用途 |
@@ -60,8 +64,12 @@ gsheets readonly read 1djuftSRE3BKV3Mx43btpW_6Vcqr71QCnNg9s1F-Q3Ww "'日次改�
 > [!NOTE]
 > 1 行目の見出しは「Tripo 3D指輪素材アセット一覧（VRM手元コーデ用）」ですが、実際のタブ名は **`Tripo 3D指輪素材`** です。
 
-```bash
-gsheets readonly read 1djuftSRE3BKV3Mx43btpW_6Vcqr71QCnNg9s1F-Q3Ww "'Tripo 3D指輪素材'!A7:J" --json
+```json
+// MCP: google-sheets / get_values
+{
+  "spreadsheetId": "1djuftSRE3BKV3Mx43btpW_6Vcqr71QCnNg9s1F-Q3Ww",
+  "range": "'Tripo 3D指輪素材'!A7:J"
+}
 ```
 
 | 列 | 列名 | 種別 | 用途 |
@@ -83,7 +91,7 @@ gsheets readonly read 1djuftSRE3BKV3Mx43btpW_6Vcqr71QCnNg9s1F-Q3Ww "'Tripo 3D指
 
 | ツール / 連携 | 役割 | 確認コマンド / 備考 |
 | :--- | :--- | :--- |
-| **Google Sheets プラグイン (`gsheets`)** | スプレッドシートの読み取り・狭範囲書き戻し | Antigravity の `gsheets` プラグイン導入・サインイン済み（※Antigravity 実行環境内の bare `gsheets` 経由で認証） |
+| **Google Sheets 公式 MCP (`google-sheets`)** | スプレッドシートの読み取り（`get_values`）・狭範囲書き戻し（`update_values`） | `~/.gemini/config/mcp_config.json` に `https://sheetsmcp.googleapis.com/mcp/v1`（`authProviderType: "google_credentials"`）を設定・`agy mcp list` で `enabled` 確認（※GCP 側で `sheets.googleapis.com`・`sheetsmcp.googleapis.com` 有効化、`roles/mcp.toolUser` 付与、`spreadsheets` スコープ付き ADC 発行が必要。詳細: [公式ガイド](https://developers.google.com/workspace/guides/configure-mcp-servers?hl=ja)） |
 | **Antigravity CLI (`agy`)** | 定期監視スクリプトからの非対話エージェント起動 | `agy --help` |
 | **GitHub CLI (`gh`)** | Draft PR 作成・状態確認 | `gh auth status` でログイン済みであること |
 | **Tripo CLI (`tripo`)** | テキストプロンプトからの 3D（GLB）生成 | `tripo doctor` / `tripo balance`（詳細は [AGENTS.md](../AGENTS.md) 参照） |
@@ -91,7 +99,7 @@ gsheets readonly read 1djuftSRE3BKV3Mx43btpW_6Vcqr71QCnNg9s1F-Q3Ww "'Tripo 3D指
 | **Python 3** | 定期監視ランナー（`monitor.py`）実行 | 標準ライブラリのみ（追加パッケージ不要） |
 
 > [!CAUTION]
-> セキュリティ保護のため、監視スクリプトおよびエージェントは `.env` や `.env.key` などの機密ファイルに**絶対にアクセス（閲覧・編集・検索・コミット）しません**。また `tasks/scripts/agy_permissions.json` の `deny` ルールでも `.env` 系ファイル・破壊的 `gsheets` コマンド・`git push --force` を明示的に禁止しています。
+> セキュリティ保護のため、監視スクリプトおよびエージェントは `.env` や `.env.key`・認証 JSON などの機密ファイルに**絶対にアクセス（閲覧・編集・検索・コミット）しません**。また `tasks/scripts/agy_permissions.json` の `deny` ルールでも `.env` 系ファイル・`config/`・旧 `gsheets` CLI・破壊的 MCP ツール（`batch_clear_values` / `update_spreadsheet`）・`git push --force` を明示的に禁止しています。
 
 ---
 
@@ -159,7 +167,7 @@ python3 tasks/scripts/monitor.py --notify
 
 ### フロー 1: スプレッドシート読み込み & 対象抽出
 
-1. `gsheets readonly read` で `日次改善ログ` および `Tripo 3D指輪素材` シートを読み込む。
+1. `google-sheets` MCP サーバーの `get_values` で `日次改善ログ` および `Tripo 3D指輪素材` シートを読み込む。
 2. 未処理行のみ抽出する（`日次改善ログ`: `F` 列が `提案済` または空欄、`Tripo 3D指輪素材`: `H` 列が `GLB化待ち` または空欄）。
 3. 1 回の上限件数（既定: フロー 2 = 1 件、フロー 3 = 3 件）の範囲内で処理する。
 
