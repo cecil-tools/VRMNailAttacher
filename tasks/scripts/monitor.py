@@ -167,23 +167,36 @@ def preflight_checks(args: argparse.Namespace, logger: MonitorLogger) -> list[st
         else:
             logger.log("INFO", f"コマンド確認 OK: {binary} -> {resolved}")
 
-    # Google Sheets プラグイン導入確認
+    # Google Sheets 公式 MCP サーバー登録・有効化確認
     if shutil.which("agy"):
-        plugin_res = run_cmd(["agy", "plugin", "list"], timeout=30)
-        plugin_out = (plugin_res.stdout + "\n" + plugin_res.stderr).strip()
-        logger.write_raw("agy plugin list", plugin_out)
-        if "gsheets" not in plugin_out.lower():
-            # フォールバック: ~/.gemini/config/plugins/gsheets の存在を確認
-            gsheets_dir = Path.home() / ".gemini" / "config" / "plugins" / "gsheets"
-            if gsheets_dir.exists():
-                logger.log("INFO", f"Google Sheets プラグイン確認 OK: {gsheets_dir}")
+        mcp_res = run_cmd(["agy", "mcp", "list"], timeout=30)
+        mcp_out = (mcp_res.stdout + "\n" + mcp_res.stderr).strip()
+        logger.write_raw("agy mcp list", mcp_out)
+        has_sheets_mcp = any(
+            "google-sheets" in ln.lower() and "enabled" in ln.lower()
+            for ln in mcp_out.splitlines()
+        )
+        if not has_sheets_mcp:
+            # フォールバック: ~/.gemini/config/mcp_config.json の定義を確認
+            mcp_cfg_path = Path.home() / ".gemini" / "config" / "mcp_config.json"
+            mcp_cfg_ok = False
+            if mcp_cfg_path.exists():
+                try:
+                    cfg_data = json.loads(mcp_cfg_path.read_text(encoding="utf-8"))
+                    gs_cfg = cfg_data.get("mcpServers", {}).get("google-sheets", {})
+                    if gs_cfg and not gs_cfg.get("disabled", False):
+                        mcp_cfg_ok = True
+                except Exception:
+                    mcp_cfg_ok = False
+            if mcp_cfg_ok:
+                logger.log("INFO", f"Google Sheets MCP サーバー確認 OK: {mcp_cfg_path}")
             else:
                 errors.append(
-                    "Google Sheets プラグイン（gsheets）が未導入です。"
-                    "Antigravity Marketplace から導入・サインインしてください。"
+                    "Google Sheets 公式 MCP サーバー（google-sheets）が未設定または無効です。"
+                    "~/.gemini/config/mcp_config.json で https://sheetsmcp.googleapis.com/mcp/v1 を有効化してください。"
                 )
         else:
-            logger.log("INFO", "Google Sheets プラグイン確認 OK（agy plugin list）")
+            logger.log("INFO", "Google Sheets MCP サーバー確認 OK（agy mcp list）")
 
     # GitHub CLI 認証確認（フロー 2 有効かつ check-only でない場合）
     if args.flow in ("all", "improve") and not args.check_only and shutil.which("gh"):
@@ -283,9 +296,10 @@ def render_prompt(
         worktree_instruction = "使用しない（読み取り専用チェックモードのためコード変更禁止）"
         execution_mode_instruction = (
             "**読み取り専用チェックモード（`--check-only`）**: "
-            "スプレッドシート 2 シートを `gsheets readonly read` で読み込み、未処理行の件数と概要を抽出して "
-            "JSON サマリーを出力すること。ファイルの変更・ブランチ作成・PR 作成・`tripo make` 実行・"
-            "`gsheets mutate` によるシート書き込みは一切行わないこと。"
+            "スプレッドシート 2 シートを `google-sheets` MCP サーバーの `get_values` ツールのみで読み込み、"
+            "未処理行の件数と概要を抽出して JSON サマリーを出力すること。"
+            "ファイルの変更・ブランチ作成・PR 作成・`tripo make` 実行・"
+            "`update_values` 等のシート書き込み系 MCP ツールは一切実行しないこと。"
         )
     elif worktree_path is not None:
         worktree_instruction = (

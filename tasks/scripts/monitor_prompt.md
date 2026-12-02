@@ -13,7 +13,7 @@
 - **実行モード**: {execution_mode_instruction}
 
 ## 重要な厳守事項
-1. `.env` / `.env.key` には絶対にアクセスしないこと。
-2. `gsheets` の破壊的コマンド（`clear` / `delete*`）は絶対に実行せず、書き戻しは対象セルのみの狭範囲 `gsheets mutate write` を使用すること。
+1. `.env` / `.env.key` / 認証 JSON ファイルには絶対にアクセスしないこと。
+2. スプレッドシート操作は必ず `google-sheets` 公式 MCP サーバー経由で行い（旧 `gsheets` CLI は使用禁止）、破壊的ツール（`batch_clear_values` / `update_spreadsheet`）は絶対に実行せず、書き戻しは対象セルのみの狭範囲 `update_values` を使用すること。
 3. 未処理行がないフローは何も変更せずにスキップすること。
 4. 最後に必ずスキル定義の JSON サマリーブロック（```` ```json ... ``` ````）を出力すること。

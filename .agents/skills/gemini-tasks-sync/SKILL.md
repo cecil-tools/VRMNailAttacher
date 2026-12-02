@@ -1,36 +1,40 @@
 ---
 name: gemini-tasks-sync
 description: >-
-  Reads the Gemini Tasks Google Spreadsheet for VRMNailAttacher using the gsheets CLI,
-  evaluates and implements feasible LP/tool improvement proposals as Draft PRs (Flow 2),
-  and generates ring 3D GLB assets via the tripo CLI (Flow 3), writing results back to the sheet.
-  Use this skill during scheduled monitoring runs or when asked to sync and process Gemini Tasks items.
+  Reads the Gemini Tasks Google Spreadsheet for VRMNailAttacher using the official
+  google-sheets MCP server (get_values / update_values), evaluates and implements
+  feasible LP/tool improvement proposals as Draft PRs (Flow 2), and generates ring
+  3D GLB assets via the tripo CLI (Flow 3), writing results back to the sheet via MCP.
+  Use this skill during scheduled monitoring runs or when asked to sync and process
+  Gemini Tasks items.
 ---
 
 # Gemini Tasks 連動 自動改善 & Tripo 3D アセット生成スキル
 
-[tasks/README.md](../../../tasks/README.md) および [AGENTS.md](../../../AGENTS.md) に従い、Google スプレッドシートの未処理タスクを安全に処理します。
+[tasks/README.md](../../../tasks/README.md) および [AGENTS.md](../../../AGENTS.md) に従い、公式 **Google Sheets MCP サーバー（`google-sheets`）** を使用してスプレッドシートの未処理タスクを安全に処理します。
 
 ## 厳守事項（セキュリティ・安全装置）
 
-- **機密ファイル禁止**: `.env`・`.env.key` には絶対にアクセス（閲覧・編集・検索・コミット）しない。
-- **破壊的スプレッドシート操作禁止**: `gsheets mutate clear` / `delete` / `delete-sheet` / `delete-rows` / `delete-cols` は絶対に実行しない。書き戻しは必ず対象セルのみの狭範囲 `gsheets mutate write` を使用する。
+- **機密ファイル禁止**: `.env`・`.env.key`・ローカル認証 JSON には絶対にアクセス（閲覧・編集・検索・コミット）しない。
+- **Workspace REST API 直接呼び出し禁止**: 旧 `gsheets` CLI や直接 REST API 呼び出しは使用せず、必ず MCP サーバー **`google-sheets`** のツールを使用する。
+- **破壊的スプレッドシート操作禁止**: `google-sheets` MCP の `batch_clear_values` および `update_spreadsheet` は絶対に実行しない。書き戻しは必ず対象セルのみの狭範囲 `update_values` を使用する。
 - **メインブランチ・作業ツリー保護**: `main` へ直接コミットしない。プロンプトで `worktree_path` が指定されている場合、コード変更・ビルド・コミット・PR 作成はすべて `worktree_path` 内で完結させ、メインの作業ディレクトリにある `app/` は変更しない。
 - **上限遵守**: プロンプトで指定された 1 回あたりの上限（既定: `max_prs=1`, `max_tripo=3`）を超えない。
 - **コスト事前検証**: `tripo make` は必ず `--dry-run --json` でエラーなし・コスト確認を行ってから本実行する。
 
 ---
 
-## スプレッドシート定義（実構造）
+## スプレッドシート定義（実構造・MCP ツール仕様）
 
 - **Spreadsheet ID**: `1djuftSRE3BKV3Mx43btpW_6Vcqr71QCnNg9s1F-Q3Ww`
-- **CLI**: bare `gsheets` コマンドを使用（事前にスキル同梱スクリプトによるセットアップが未完了の場合のみ `~/.gemini/config/plugins/gsheets/skills/gsheets/scripts/gsheets --version` を 1 回実行）。
+- **使用 MCP サーバー**: `google-sheets`（`https://sheetsmcp.googleapis.com/mcp/v1`）
+  - 読取ツール: `get_values`（引数: `spreadsheetId`, `range`）、必要に応じ `get_spreadsheet`
+  - 書込ツール: `update_values`（引数: `spreadsheetId`, `range`, `values`: 2 次元配列 `[[...]]`）
 
 ### 1. `日次改善ログ`（ヘッダー: 4 行目 / データ: 5 行目〜）
-- 読み込みコマンド:
-  ```bash
-  gsheets readonly read 1djuftSRE3BKV3Mx43btpW_6Vcqr71QCnNg9s1F-Q3Ww "'日次改善ログ'!A4:I" --json
-  ```
+- MCP 読取呼び出し:
+  - Server: `google-sheets` / Tool: `get_values`
+  - Arguments: `{ "spreadsheetId": "1djuftSRE3BKV3Mx43btpW_6Vcqr71QCnNg9s1F-Q3Ww", "range": "'日次改善ログ'!A4:I" }`
 - 列マッピング:
   - `A`: `日付`
   - `B`: `トレンド・市場気づき`
@@ -43,10 +47,9 @@ description: >-
   - `I`: `備考`（書き戻し列。`I4` が空なら初回に `備考` を設定）
 
 ### 2. `Tripo 3D指輪素材`（ヘッダー: 7 行目 / データ: 8 行目〜）
-- 読み込みコマンド:
-  ```bash
-  gsheets readonly read 1djuftSRE3BKV3Mx43btpW_6Vcqr71QCnNg9s1F-Q3Ww "'Tripo 3D指輪素材'!A7:J" --json
-  ```
+- MCP 読取呼び出し:
+  - Server: `google-sheets` / Tool: `get_values`
+  - Arguments: `{ "spreadsheetId": "1djuftSRE3BKV3Mx43btpW_6Vcqr71QCnNg9s1F-Q3Ww", "range": "'Tripo 3D指輪素材'!A7:J" }`
 - 列マッピング:
   - `A`: `生成日`
   - `B`: `デザイン名`
@@ -64,11 +67,11 @@ description: >-
 ## 実行手順
 
 ### Step 1: シート読み込み & 未処理行の抽出
-1. 実行対象フロー（`flow`: `all` / `improve` / `tripo`）に応じて対象シートを `gsheets readonly read ... --json` で取得する。
+1. 実行対象フロー（`flow`: `all` / `improve` / `tripo`）に応じて、対象シートを `google-sheets` MCP の `get_values` で取得する。
 2. 未処理行を抽出する。未処理行が 0 件のフローはスキップして結果サマリーへ進む。
-3. 書き戻し前に、必要に応じて見出し行の空きセルのみ 1 回書き込む（既存セルには触れない）:
-   - `日次改善ログ`: `H4` / `I4` が空なら `gsheets mutate write 1djuftSRE3BKV3Mx43btpW_6Vcqr71QCnNg9s1F-Q3Ww "'日次改善ログ'!H4:I4" "PR URL,備考"`
-   - `Tripo 3D指輪素材`: `I7` / `J7` が空なら `gsheets mutate write 1djuftSRE3BKV3Mx43btpW_6Vcqr71QCnNg9s1F-Q3Ww "'Tripo 3D指輪素材'!I7:J7" "出力ファイル名,備考"`
+3. 書き戻し前に、必要に応じて見出し行の空きセルのみ `update_values` で 1 回書き込む（既存セルには触れない）:
+   - `日次改善ログ`: `H4` / `I4` が空なら `range: "'日次改善ログ'!H4:I4"`, `values: [["PR URL", "備考"]]`
+   - `Tripo 3D指輪素材`: `I7` / `J7` が空なら `range: "'Tripo 3D指輪素材'!I7:J7"`, `values: [["出力ファイル名", "備考"]]`
 
 ### Step 2: フロー 2（`日次改善ログ` → 自動改善 Draft PR 作成）
 `flow` が `all` または `improve` の場合に、未処理行を順に評価し、`PR作成済` になった件数が `max_prs`（既定 1 件）に達するまで（または全未処理行を評価し終えるまで）処理する。見送り行はその場でシートへ `見送り` と理由を書き戻し、次の未処理行へ進む。
@@ -79,11 +82,9 @@ description: >-
    - 以下の基準で採否を判断する:
      - **自動実装可**: UI/UX 微修正、文言・メタ情報・OGP/SEO 改善、LP セクション追加、既存 Vue / Three.js 構造内で完結する軽量機能追加、軽微なバグ修正。
      - **見送り**: 課金・決済・認証・外部サービス契約が必須、未確定の外部 URL（BOOTH/Pro 等）に依存、要件が曖昧、大規模アーキテクチャ刷新、未支給のデザイン素材・権利確認が必須。
-   - 見送りの場合はコード変更せず、該当行へ狭範囲書き戻しを行う（値にカンマを含む場合は `\,` でエスケープ）:
-     ```bash
-     gsheets mutate write 1djuftSRE3BKV3Mx43btpW_6Vcqr71QCnNg9s1F-Q3Ww "'日次改善ログ'!F<row>" "見送り"
-     gsheets mutate write 1djuftSRE3BKV3Mx43btpW_6Vcqr71QCnNg9s1F-Q3Ww "'日次改善ログ'!I<row>" "<YYYY-MM-DD HH:MM> 見送り理由"
-     ```
+   - 見送りの場合はコード変更せず、`google-sheets` MCP の `update_values` で該当行へ狭範囲書き戻しを行う:
+     - `range: "'日次改善ログ'!F<row>"`, `values: [["見送り"]]`
+     - `range: "'日次改善ログ'!I<row>"`, `values: [["<YYYY-MM-DD HH:MM> 見送り理由"]]`
 2. **作業ブランチ作成 & 実装（`worktree_path` 内）**:
    - `git -C <worktree_path> checkout -b auto/improve-<YYYYMMDD>-<slug>-dev`
    - 最小限かつクリーンな変更を `<worktree_path>/app/` に実装する。
@@ -91,12 +92,13 @@ description: >-
    - `cd` チェーンを避け、`npm --prefix <worktree_path>/app` を使用する:
      - `node_modules` が未作成なら `npm --prefix <worktree_path>/app ci` を実行する。
      - `npm --prefix <worktree_path>/app run lint` および `npm --prefix <worktree_path>/app run build` を実行し、両方成功することを確認する。
-   - 失敗して解消できない場合は変更をコミット・push せず、`F<row>` に `失敗`、`I<row>` に原因を書き戻して終了する。
+   - 失敗して解消できない場合は変更をコミット・push せず、`update_values` で `F<row>` に `失敗`、`I<row>` に原因を書き戻して終了する。
 4. **コミット・Push・Draft PR 作成**:
    - `git -C <worktree_path> add ...`、`git -C <worktree_path> commit -m "<日本語メッセージ>"`、`git -C <worktree_path> push -u origin <branch>` を実行する。
    - `gh pr create --draft --base main --head <branch> --title "<日本語タイトル>" --body "<本文>"` で Draft PR を作成する（本文にシート行番号・提案内容・判断根拠・変更概要・lint/build 検証結果・Firebase Preview 確認項目を記載）。
-5. **シート書き戻し**:
-   - `F<row>` に `PR作成済`、`H<row>` に作成した PR URL、`I<row>` に処理日時とブランチ名を書き戻す。
+5. **シート書き戻し（`update_values`）**:
+   - `range: "'日次改善ログ'!F<row>"`, `values: [["PR作成済"]]`
+   - `range: "'日次改善ログ'!H<row>:I<row>"`, `values: [["<PR URL>", "<YYYY-MM-DD HH:MM> branch=<branch>"]]`
 
 ### Step 3: フロー 3（`Tripo 3D指輪素材` → `tripo` CLI による GLB 生成）
 `flow` が `all` または `tripo` の場合に、最大 `max_tripo` 件（既定 3 件）まで処理する。
@@ -124,10 +126,9 @@ description: >-
      - `3` / `4`: 認証または残高エラーのため以降の行を即時中断する。
      - `5`: コンテンツポリシー違反として当該行に `失敗` と理由を書き戻し、次の行へ進む。
      - `6` / `7` / `9`: 当該行にエラー概要をメモし、一時エラー（`7` / `9`）の場合はステータスを `GLB化待ち` のまま残して次回再試行可能にする。
-   - **シート書き戻し**:
-     - `H<row>`: `GLB生成済`（または `要再生成` / `失敗`）
-     - `I<row>`: `tasks/tripo3d/<row_3digits>_<slug>/model.glb`
-     - `J<row>`: `<YYYY-MM-DD HH:MM> credits=<n> task_id=<id> <品質メモ>`（カンマは `\,` でエスケープ）
+   - **シート書き戻し（`update_values`）**:
+     - `range: "'Tripo 3D指輪素材'!H<row>:J<row>"`
+     - `values: [["GLB生成済", "tasks/tripo3d/<row_3digits>_<slug>/model.glb", "<YYYY-MM-DD HH:MM> credits=<n> task_id=<id> <品質メモ>"]]`
 
 ### Step 4: 構造化サマリー出力
 すべての処理完了後、応答の末尾に必ず以下の JSON コードブロックを出力する（監視スクリプトが解析して `tasks/logs/latest_summary.json` に保存するため）:
