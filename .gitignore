@@ -76,3 +76,5 @@ tasks/.worktree/
 tasks/.monitor.lock
 __pycache__/
 *.py[cod]
+
+config/
