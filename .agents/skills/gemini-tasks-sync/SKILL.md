@@ -111,18 +111,28 @@ description: >-
    認証エラー（終了コード `3`）またはクレジット不足（終了コード `4`）ならフロー 3 を即時中断する。
 2. **各未処理行（`H` 列が `GLB化待ち` または空欄）の生成**:
    - `B` 列（デザイン名）から英数字小文字とアンダースコアの `<slug>` を生成し、出力先を `tasks/tripo3d/<row_3digits>_<slug>`（例: `tasks/tripo3d/008_winter_crescent_ring`）とする。
-   - `D` 列の推奨ポリゴン数（最大 5,000 tris 以下）を踏まえ、既定で `-p face_limit=3000`（上限 5,000 以下）を付与する。`tripo_model` 指定があれば `--model <tripo_model>` を付与する。
+   - **プロンプト前処理（指・台座の混入防止・必須）**:
+     - `F` 列のプロンプトに指・装着・アバターを連想させる語が含まれる場合、Tripo の中間 2D 画像生成で指ごと描画されるのを防ぐため、以下のように言い換えてから `tripo make` に渡す：
+       - `finger ring` → `isolated jewelry ring`
+       - `for wearing on a VR avatar finger`（および `wearing on ... finger` 系の表現）→ `with a completely empty, clean, hollow circular inner band opening`
+       - `for VRChat and VRM avatars` → `as a standalone 3D game asset`
+     - 単体リング指定が不足している場合は末尾に `Standalone floating ring in empty space, empty hollow center hole, product studio asset only, no finger, no hand, no skin, no stand.` を補う。
+   - `D` 列の推奨ポリゴン数（最大 5,000 tris 以下）を踏まえ、既定で `-p face_limit=3000 -p pbr=true`（上限 5,000 以下）と、人体パーツ・台座を除外する `-p negative_prompt="finger, hand, skin, human, avatar, body parts, mannequin, stand, pedestal, ring box"` を付与する。`tripo_model` 指定があれば `--model <tripo_model>` を付与する。
    - **事前検証（必須・クレジット消費なし）**:
      ```bash
-     tripo make "<prompt>" -o tasks/tripo3d/<row_3digits>_<slug> -p face_limit=3000 --dry-run --json
+     tripo make "<sanitized_prompt>" -o tasks/tripo3d/<row_3digits>_<slug> -p face_limit=3000 -p pbr=true -p negative_prompt="finger, hand, skin, human, avatar, body parts, mannequin, stand, pedestal, ring box" --dry-run --json
      ```
      エラーがあればパラメータを修正して再検証する。
    - **本生成実行**:
      ```bash
-     tripo make "<prompt>" -o tasks/tripo3d/<row_3digits>_<slug> -p face_limit=3000 --json --yes --no-open
+     tripo make "<sanitized_prompt>" -o tasks/tripo3d/<row_3digits>_<slug> -p face_limit=3000 -p pbr=true -p negative_prompt="finger, hand, skin, human, avatar, body parts, mannequin, stand, pedestal, ring box" --json --yes --no-open
      ```
    - 終了コード別対応:
-     - `0`: 出力された `preview.png` を `read_file` で視覚確認し、指輪形状（内径の貫通・破綻有無・質感）をチェックする。問題なければステータス `GLB生成済`、品質懸念があれば `要再生成` とする。
+     - `0`: 出力された `preview.png` を `read_file` で視覚確認し、以下をすべてチェックする：
+       1. **指・手・肌色オブジェクト・マネキン・台座・ディスプレイスタンドが混入していないこと**（指輪単体であること）
+       2. **リング内径が空洞（貫通）になっていること**
+       3. **形状の破綻や質感に大きな問題がないこと**
+       すべて問題なければステータス `GLB生成済`、1 つでも問題があれば `要再生成` として具体的な懸念内容を備考に記録する。
      - `3` / `4`: 認証または残高エラーのため以降の行を即時中断する。
      - `5`: コンテンツポリシー違反として当該行に `失敗` と理由を書き戻し、次の行へ進む。
      - `6` / `7` / `9`: 当該行にエラー概要をメモし、一時エラー（`7` / `9`）の場合はステータスを `GLB化待ち` のまま残して次回再試行可能にする。
