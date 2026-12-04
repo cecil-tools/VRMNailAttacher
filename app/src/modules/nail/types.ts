@@ -80,6 +80,22 @@ export interface CustomTextureItem {
   name: string;
   dataUrl: string;
   createdAt: number;
+  /** インポート元のテクスチャ規格（既定: 'ryuki'） */
+  sourceFormat?: 'ryuki' | 'mdollnail';
+  /** MDollnail 変換時の形状タグ */
+  mdollnailShape?: 'natural' | 'oval' | 'point' | 'square';
+  /** 右手専用カラー DataURL（設定時は左右 2 マテリアルで 10 本非対称表示） */
+  rightHandDataUrl?: string;
+  /** 左手（または左右共通）のノーマルマップ DataURL */
+  normalDataUrl?: string;
+  /** 右手専用のノーマルマップ DataURL */
+  rightHandNormalDataUrl?: string;
+  /** 左手（または左右共通）の ORM (Roughness/Metalness) マップ DataURL */
+  ormDataUrl?: string;
+  /** 右手専用の ORM マップ DataURL */
+  rightHandOrmDataUrl?: string;
+  /** UI 表示用の軽量サムネイル DataURL */
+  thumbnailDataUrl?: string;
 }
 
 export type TextureApplyScope = 'all' | 'single';
