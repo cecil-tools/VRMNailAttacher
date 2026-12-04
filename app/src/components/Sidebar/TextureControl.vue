@@ -50,11 +50,11 @@
             @click="selectTexture(custom.id)"
           >
             <div class="texture-card__thumb">
-              <img :src="custom.dataUrl" :alt="custom.name" />
+              <img :src="custom.thumbnailDataUrl || custom.dataUrl" :alt="custom.name" />
             </div>
             <div class="texture-card__text">
               <span class="texture-card__name">{{ custom.name }}</span>
-              <span class="texture-card__sub">{{ $t('texture.customBadge') }}</span>
+              <span class="texture-card__sub">{{ getCustomBadgeLabel(custom) }}</span>
             </div>
             <button
               type="button"
@@ -86,6 +86,7 @@
           type="file"
           class="file-input-hidden"
           accept="image/png,image/jpeg,image/webp"
+          multiple
           @change="onFileSelected"
         />
         <div class="upload-dropzone__content">
@@ -96,6 +97,27 @@
           </div>
         </div>
       </div>
+
+      <!-- BOOTH / MDollnail 対応テクスチャインポート導線 -->
+      <button
+        type="button"
+        class="btn-mdollnail-import"
+        @click="openMDollnailModal([])"
+      >
+        <span class="btn-mdollnail-import__icon">✨</span>
+        <div class="btn-mdollnail-import__text">
+          <span class="btn-mdollnail-import__title">{{ $t('texture.mdollImportBtn') }}</span>
+          <span class="btn-mdollnail-import__sub">{{ $t('texture.mdollImportSub') }}</span>
+        </div>
+      </button>
+
+      <MDollnailImportModal
+        :visible="showMDollnailModal"
+        :initial-files="mdollnailInitialFiles"
+        @close="closeMDollnailModal"
+        @imported="onMDollnailImported"
+        @use-raw="onMDollnailUseRaw"
+      />
 
       <!-- 制作・編集用テンプレートダウンロード -->
       <div class="templates-section">
@@ -168,6 +190,8 @@ import {
   FINGER_DEFINITIONS,
   NailMaterialType
 } from '@/modules/nail/types';
+import { isLikelyMDollnailFileName } from '@/modules/nail/mdollnailUvLayout';
+import MDollnailImportModal from './MDollnailImportModal.vue';
 
 interface FormattedTexture {
   id: string;
@@ -177,13 +201,19 @@ interface FormattedTexture {
   fileName: string;
 }
 
-@Component
+@Component({
+  components: {
+    MDollnailImportModal
+  }
+})
 export default class TextureControl extends Vue {
   @Prop({ type: Boolean, default: false }) readonly hideHeader!: boolean;
   @Ref('fileInput') readonly fileInput!: HTMLInputElement;
 
   private isDragOver = false;
   private downloadingId: string | null = null;
+  private showMDollnailModal = false;
+  private mdollnailInitialFiles: File[] = [];
 
   get textures(): NailTextureOption[] {
     return RYUKI_PRESET.textures;
@@ -268,16 +298,55 @@ export default class TextureControl extends Vue {
     this.isDragOver = false;
     const files = e.dataTransfer?.files;
     if (files && files.length > 0) {
-      this.handleImageFile(files[0]);
+      this.handleDroppedOrSelectedFiles(Array.from(files));
     }
   }
 
   public onFileSelected(e: Event) {
     const target = e.target as HTMLInputElement;
     if (target.files && target.files.length > 0) {
-      this.handleImageFile(target.files[0]);
+      this.handleDroppedOrSelectedFiles(Array.from(target.files));
       target.value = ''; // 次回同じファイルを再選択できるようにリセット
     }
+  }
+
+  private handleDroppedOrSelectedFiles(files: File[]) {
+    // 複数ファイルまたは MDollnail 形式のファイル名を検出したら自動で専用インポートモーダルを起動
+    const shouldUseMDollnail =
+      files.length > 1 || files.some((f) => isLikelyMDollnailFileName(f.name));
+    if (shouldUseMDollnail) {
+      this.openMDollnailModal(files);
+      return;
+    }
+    this.handleImageFile(files[0]);
+  }
+
+  public openMDollnailModal(files: File[] = []) {
+    this.mdollnailInitialFiles = files;
+    this.showMDollnailModal = true;
+  }
+
+  public closeMDollnailModal() {
+    this.showMDollnailModal = false;
+    this.mdollnailInitialFiles = [];
+  }
+
+  public onMDollnailImported(item: CustomTextureItem) {
+    this.$store.commit('nail/addCustomTexture', item);
+    this.selectTexture(item.id);
+  }
+
+  public onMDollnailUseRaw(file: File) {
+    this.handleImageFile(file);
+  }
+
+  public getCustomBadgeLabel(custom: CustomTextureItem): string {
+    if (custom.sourceFormat === 'mdollnail') {
+      const shapeTag = custom.mdollnailShape ? ` ${custom.mdollnailShape}` : '';
+      const handTag = custom.rightHandDataUrl ? ' / 10F' : '';
+      return `MDollnail${shapeTag}${handTag}`;
+    }
+    return String(this.$t('texture.customBadge'));
   }
 
   private handleImageFile(file: File) {
@@ -603,6 +672,51 @@ export default class TextureControl extends Vue {
 
 .file-input-hidden {
   display: none;
+}
+
+/* BOOTH / MDollnail インポートボタン */
+.btn-mdollnail-import {
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: linear-gradient(135deg, rgba(255, 117, 151, 0.1), rgba(147, 112, 219, 0.08));
+  border: 1px solid rgba(255, 117, 151, 0.35);
+  border-radius: $radius-md;
+  cursor: pointer;
+  text-align: left;
+  transition: all $transition-fast;
+
+  &:hover {
+    background: linear-gradient(135deg, rgba(255, 117, 151, 0.18), rgba(147, 112, 219, 0.14));
+    border-color: $accent-pink;
+    transform: translateY(-1px);
+    box-shadow: $shadow-sm;
+  }
+
+  &__icon {
+    font-size: 16px;
+    flex-shrink: 0;
+  }
+
+  &__text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  &__title {
+    font-size: 11px;
+    font-weight: 700;
+    color: $accent-pink;
+  }
+
+  &__sub {
+    font-size: 9px;
+    color: $text-secondary;
+  }
 }
 
 /* テンプレート一覧 */
