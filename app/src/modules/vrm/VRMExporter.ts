@@ -177,130 +177,170 @@ export class VRMExporter {
       return textureIndex;
     }
 
-    // 5. ネイル共有マテリアル & テクスチャの解決（全ネイルで1つのマテリアル「NailMaterial」に統合）
-    let nailMaterialIndex = 0;
+    // 5. ネイルマテリアル & テクスチャの解決（通常は 1 マテリアル、左右別テクスチャ時は左右 2 マテリアルを生成）
+    const nailMaterialIndexMap = new Map<THREE.Material, number>();
+    let defaultNailMaterialIndex = 0;
     const hasAttachedNails = Array.from(attachedNails.values()).some((a) => !!a.nailAsset.mesh);
 
     if (hasAttachedNails) {
-      let sharedTexture: THREE.Texture | null = null;
+      const distinctMaterials: Array<{ mat: THREE.Material; suffix: string }> = [];
       for (const fingerId of ALL_FINGER_IDS) {
         const attached = attachedNails.get(fingerId);
         if (!attached || !attached.nailAsset.mesh) continue;
         const m = attached.nailAsset.mesh;
         const meshMat = Array.isArray(m.material) ? m.material[0] : m.material;
-        if (meshMat && 'map' in meshMat && (meshMat as any).map) {
-          sharedTexture = (meshMat as any).map as THREE.Texture;
-          break;
+        if (meshMat && !distinctMaterials.some((entry) => entry.mat === meshMat)) {
+          const handSuffix = FINGER_DEFINITIONS[fingerId].side === 'right' ? 'Right' : 'Left';
+          distinctMaterials.push({ mat: meshMat, suffix: handSuffix });
         }
       }
 
-      let sharedTextureIndex: number | undefined;
-      if (sharedTexture) {
-        sharedTextureIndex = await getOrCreateTexture(sharedTexture);
-      }
+      const isMultiNailMat = distinctMaterials.length > 1;
+      for (const { mat: meshMat, suffix } of distinctMaterials) {
+        const baseMap = ('map' in meshMat ? (meshMat as any).map : null) as THREE.Texture | null;
+        const normalMap = ('normalMap' in meshMat ? (meshMat as any).normalMap : null) as THREE.Texture | null;
+        const ormMap = (
+          ('roughnessMap' in meshMat ? (meshMat as any).roughnessMap : null) ||
+          ('metalnessMap' in meshMat ? (meshMat as any).metalnessMap : null)
+        ) as THREE.Texture | null;
 
-      const matName = 'NailMaterial';
-      const matEntry: any = {
-        name: matName,
-        pbrMetallicRoughness: sharedTextureIndex !== undefined
+        const baseTextureIndex = baseMap
+          ? await getOrCreateTexture(baseMap, isMultiNailMat ? `NailTexture_${suffix}` : 'NailTexture')
+          : undefined;
+        const normalTextureIndex = normalMap
+          ? await getOrCreateTexture(normalMap, isMultiNailMat ? `NailNormal_${suffix}` : 'NailNormal', 1024)
+          : undefined;
+        const ormTextureIndex = !useMToon && ormMap
+          ? await getOrCreateTexture(ormMap, isMultiNailMat ? `NailORM_${suffix}` : 'NailORM', 1024)
+          : undefined;
+
+        const matName = isMultiNailMat ? `NailMaterial_${suffix}` : 'NailMaterial';
+        const pbr: any = baseTextureIndex !== undefined
           ? {
-              baseColorTexture: { index: sharedTextureIndex },
-              metallicFactor: 0.0,
-              roughnessFactor: 0.2
+              baseColorTexture: { index: baseTextureIndex },
+              metallicFactor: ormTextureIndex !== undefined ? 1.0 : 0.0,
+              roughnessFactor: ormTextureIndex !== undefined ? 1.0 : 0.2
             }
           : {
               baseColorFactor: [1.0, 1.0, 1.0, 1.0],
-              metallicFactor: 0.0,
-              roughnessFactor: 0.2
-            },
-        doubleSided: true
-      };
-
-      if (useMToon && isVRM1) {
-        const mtoonParams = options.mtoonParams || DEFAULT_MTOON_PARAMS;
-        const shadeFactor = mtoonParams.shadeColorFactor || [0.85, 0.85, 0.85];
-        const rimFactor = mtoonParams.parametricRimColorFactor || [0.2, 0.2, 0.2];
-
-        const mtoonExt: any = {
-          specVersion: '1.0',
-          shadeColorFactor: shadeFactor,
-          shadingShiftFactor: mtoonParams.shadingShiftFactor ?? 0.0,
-          shadingToonyFactor: mtoonParams.shadingToonyFactor ?? 0.9,
-          giEqualizationFactor: mtoonParams.giEqualizationFactor ?? 0.9,
-          parametricRimColorFactor: rimFactor,
-          parametricRimFresnelPowerFactor: mtoonParams.parametricRimFresnelPowerFactor ?? 5.0,
-          parametricRimLiftFactor: mtoonParams.parametricRimLiftFactor ?? 0.0,
-          outlineWidthMode: mtoonParams.outlineWidthMode || 'none'
-        };
-        if (sharedTextureIndex !== undefined) {
-          mtoonExt.shadeMultiplyTexture = { index: sharedTextureIndex };
+              metallicFactor: ormTextureIndex !== undefined ? 1.0 : 0.0,
+              roughnessFactor: ormTextureIndex !== undefined ? 1.0 : 0.2
+            };
+        if (ormTextureIndex !== undefined) {
+          pbr.metallicRoughnessTexture = { index: ormTextureIndex };
         }
-        matEntry.extensions = {
-          VRMC_materials_mtoon: mtoonExt
+
+        const matEntry: any = {
+          name: matName,
+          pbrMetallicRoughness: pbr,
+          doubleSided: true
         };
-      }
 
-      nailMaterialIndex = gltf.materials.length;
-      gltf.materials.push(matEntry);
+        if (normalTextureIndex !== undefined) {
+          matEntry.normalTexture = { index: normalTextureIndex, scale: 1.0 };
+        }
 
-      // VRM 0.x の materialProperties 配列を gltf.materials と 1-to-1 で整合させる
-      if (isVRM0 && gltf.extensions?.VRM?.materialProperties) {
-        if (useMToon) {
+        if (useMToon && isVRM1) {
           const mtoonParams = options.mtoonParams || DEFAULT_MTOON_PARAMS;
           const shadeFactor = mtoonParams.shadeColorFactor || [0.85, 0.85, 0.85];
           const rimFactor = mtoonParams.parametricRimColorFactor || [0.2, 0.2, 0.2];
 
-          const mtoonProp: any = {
-            name: matName,
-            shader: 'VRM/MToon',
-            renderQueue: 2000,
-            floatProperties: {
-              _BlendMode: 0,
-              _SrcBlend: 1,
-              _DstBlend: 0,
-              _ZWrite: 1,
-              _Cutoff: 0.5,
-              _ShadeShift: mtoonParams.shadingShiftFactor ?? 0.0,
-              _ShadeToony: mtoonParams.shadingToonyFactor ?? 0.9,
-              _ReceiveShadowRate: 1.0,
-              _ShadingGradeRate: 1.0,
-              _LightColorAttenuation: 0.0,
-              _IndirectLightIntensity: 0.1,
-              _RimLightingMix: 1.0,
-              _RimFresnelPower: mtoonParams.parametricRimFresnelPowerFactor ?? 5.0,
-              _RimLift: mtoonParams.parametricRimLiftFactor ?? 0.0,
-              _OutlineWidthMode: 0,
-              _OutlineWidth: 0.0
-            },
-            vectorProperties: {
-              _Color: [1.0, 1.0, 1.0, 1.0],
-              _ShadeColor: [shadeFactor[0], shadeFactor[1], shadeFactor[2], 1.0],
-              _RimColor: [rimFactor[0], rimFactor[1], rimFactor[2], 1.0],
-              _OutlineColor: [0.0, 0.0, 0.0, 1.0]
-            },
-            textureProperties: sharedTextureIndex !== undefined ? {
-              _MainTex: sharedTextureIndex,
-              _ShadeTexture: sharedTextureIndex
-            } : {},
-            keywordMap: {
-              _MTOON_OUTLINE_NONE: true
-            },
-            tagMap: {
-              RenderType: 'Opaque'
-            }
+          const mtoonExt: any = {
+            specVersion: '1.0',
+            shadeColorFactor: shadeFactor,
+            shadingShiftFactor: mtoonParams.shadingShiftFactor ?? 0.0,
+            shadingToonyFactor: mtoonParams.shadingToonyFactor ?? 0.9,
+            giEqualizationFactor: mtoonParams.giEqualizationFactor ?? 0.9,
+            parametricRimColorFactor: rimFactor,
+            parametricRimFresnelPowerFactor: mtoonParams.parametricRimFresnelPowerFactor ?? 5.0,
+            parametricRimLiftFactor: mtoonParams.parametricRimLiftFactor ?? 0.0,
+            outlineWidthMode: mtoonParams.outlineWidthMode || 'none'
           };
-          gltf.extensions.VRM.materialProperties.push(mtoonProp);
-        } else {
-          gltf.extensions.VRM.materialProperties.push({
-            name: matName,
-            shader: 'VRM_USE_GLTFSHADER',
-            renderQueue: 2000,
-            floatProperties: {},
-            vectorProperties: {},
-            textureProperties: {},
-            keywordMap: {},
-            tagMap: {}
-          });
+          if (baseTextureIndex !== undefined) {
+            mtoonExt.shadeMultiplyTexture = { index: baseTextureIndex };
+          }
+          matEntry.extensions = {
+            VRMC_materials_mtoon: mtoonExt
+          };
+        }
+
+        const matIdx = gltf.materials.length;
+        gltf.materials.push(matEntry);
+        nailMaterialIndexMap.set(meshMat, matIdx);
+        if (nailMaterialIndexMap.size === 1) {
+          defaultNailMaterialIndex = matIdx;
+        }
+
+        // VRM 0.x の materialProperties 配列を gltf.materials と 1-to-1 で整合させる
+        if (isVRM0 && gltf.extensions?.VRM?.materialProperties) {
+          if (useMToon) {
+            const mtoonParams = options.mtoonParams || DEFAULT_MTOON_PARAMS;
+            const shadeFactor = mtoonParams.shadeColorFactor || [0.85, 0.85, 0.85];
+            const rimFactor = mtoonParams.parametricRimColorFactor || [0.2, 0.2, 0.2];
+
+            const textureProperties: Record<string, number> = {};
+            if (baseTextureIndex !== undefined) {
+              textureProperties._MainTex = baseTextureIndex;
+              textureProperties._ShadeTexture = baseTextureIndex;
+            }
+            if (normalTextureIndex !== undefined) {
+              textureProperties._BumpMap = normalTextureIndex;
+            }
+            const keywordMap: Record<string, boolean> = {
+              _MTOON_OUTLINE_NONE: true
+            };
+            if (normalTextureIndex !== undefined) {
+              keywordMap._NORMALMAP = true;
+            }
+
+            const mtoonProp: any = {
+              name: matName,
+              shader: 'VRM/MToon',
+              renderQueue: 2000,
+              floatProperties: {
+                _BlendMode: 0,
+                _SrcBlend: 1,
+                _DstBlend: 0,
+                _ZWrite: 1,
+                _Cutoff: 0.5,
+                _BumpScale: 1.0,
+                _ShadeShift: mtoonParams.shadingShiftFactor ?? 0.0,
+                _ShadeToony: mtoonParams.shadingToonyFactor ?? 0.9,
+                _ReceiveShadowRate: 1.0,
+                _ShadingGradeRate: 1.0,
+                _LightColorAttenuation: 0.0,
+                _IndirectLightIntensity: 0.1,
+                _RimLightingMix: 1.0,
+                _RimFresnelPower: mtoonParams.parametricRimFresnelPowerFactor ?? 5.0,
+                _RimLift: mtoonParams.parametricRimLiftFactor ?? 0.0,
+                _OutlineWidthMode: 0,
+                _OutlineWidth: 0.0
+              },
+              vectorProperties: {
+                _Color: [1.0, 1.0, 1.0, 1.0],
+                _ShadeColor: [shadeFactor[0], shadeFactor[1], shadeFactor[2], 1.0],
+                _RimColor: [rimFactor[0], rimFactor[1], rimFactor[2], 1.0],
+                _OutlineColor: [0.0, 0.0, 0.0, 1.0]
+              },
+              textureProperties,
+              keywordMap,
+              tagMap: {
+                RenderType: 'Opaque'
+              }
+            };
+            gltf.extensions.VRM.materialProperties.push(mtoonProp);
+          } else {
+            gltf.extensions.VRM.materialProperties.push({
+              name: matName,
+              shader: 'VRM_USE_GLTFSHADER',
+              renderQueue: 2000,
+              floatProperties: {},
+              vectorProperties: {},
+              textureProperties: {},
+              keywordMap: {},
+              tagMap: {}
+            });
+          }
         }
       }
     }
@@ -441,7 +481,9 @@ export class VRMExporter {
         type: 'SCALAR'
       });
 
-      // 6.3 メッシュの追加（全ネイル共通の nailMaterialIndex を参照）
+      // 6.3 メッシュの追加（該当指のマテリアルインデックスを参照）
+      const meshMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+      const fingerMatIndex = (meshMat && nailMaterialIndexMap.get(meshMat)) ?? defaultNailMaterialIndex;
       const meshIndex = gltf.meshes.length;
       const attributes: Record<string, number> = {
         POSITION: posAccIndex
@@ -455,7 +497,7 @@ export class VRMExporter {
           {
             attributes,
             indices: indexAccIndex,
-            material: nailMaterialIndex
+            material: fingerMatIndex
           }
         ]
       });

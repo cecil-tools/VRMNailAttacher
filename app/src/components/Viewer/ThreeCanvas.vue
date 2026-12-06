@@ -195,7 +195,7 @@ import * as THREE from 'three';
 import { SceneManager, FocusTarget, ViewAngle, CameraPreset } from '@/modules/three/SceneManager';
 import { VRMLoader } from '@/modules/vrm/VRMLoader';
 import { VRM } from '@pixiv/three-vrm';
-import { NailModelLoader, LoadedNailAsset } from '@/modules/nail/NailModelLoader';
+import { NailModelLoader, LoadedNailAsset, NailHandTextureSet } from '@/modules/nail/NailModelLoader';
 import { NailAttacher } from '@/modules/nail/NailAttacher';
 import {
   FingerId,
@@ -510,46 +510,98 @@ export default class ThreeCanvas extends Vue {
   }
 
   /**
-   * テクスチャIDから THREE.Texture を解決（プリセットまたはカスタムテクスチャ）
+   * テクスチャIDから左右対応の NailHandTextureSet（カラー＋任意のノーマル／ORM）を解決
    */
-  public async resolveTexture(textureId: string): Promise<THREE.Texture | null> {
+  public async resolveTextureSet(textureId: string): Promise<NailHandTextureSet | null> {
     const preset = this.nailModelLoader.getPreset();
     const presetTex = preset.textures.find((t) => t.id === textureId);
     if (presetTex) {
-      return await this.nailModelLoader.loadPresetTexture(presetTex);
+      const map = await this.nailModelLoader.loadPresetTexture(presetTex);
+      return {
+        left: { map, normalMap: null, ormMap: null },
+        right: null
+      };
     }
     const customList: CustomTextureItem[] = this.$store.state.nail.customTextures || [];
     const customTex = customList.find((c) => c.id === textureId);
     if (customTex) {
-      return await this.nailModelLoader.loadTextureFromDataUrl(customTex.dataUrl, customTex.id);
+      const leftMap = await this.nailModelLoader.loadTextureFromDataUrl(customTex.dataUrl, customTex.id);
+      const leftNormal = customTex.normalDataUrl
+        ? await this.nailModelLoader.loadDataTextureFromDataUrl(customTex.normalDataUrl, `${customTex.id}:normal`)
+        : null;
+      const leftOrm = customTex.ormDataUrl
+        ? await this.nailModelLoader.loadDataTextureFromDataUrl(customTex.ormDataUrl, `${customTex.id}:orm`)
+        : null;
+
+      let right: NailHandTextureSet['right'] = null;
+      if (customTex.rightHandDataUrl) {
+        const rightMap = await this.nailModelLoader.loadTextureFromDataUrl(
+          customTex.rightHandDataUrl,
+          `${customTex.id}:right`
+        );
+        const rightNormal = customTex.rightHandNormalDataUrl
+          ? await this.nailModelLoader.loadDataTextureFromDataUrl(
+              customTex.rightHandNormalDataUrl,
+              `${customTex.id}:rightNormal`
+            )
+          : leftNormal;
+        const rightOrm = customTex.rightHandOrmDataUrl
+          ? await this.nailModelLoader.loadDataTextureFromDataUrl(
+              customTex.rightHandOrmDataUrl,
+              `${customTex.id}:rightOrm`
+            )
+          : leftOrm;
+        right = {
+          map: rightMap,
+          normalMap: rightNormal,
+          ormMap: rightOrm
+        };
+      }
+
+      return {
+        left: {
+          map: leftMap,
+          normalMap: leftNormal,
+          ormMap: leftOrm
+        },
+        right
+      };
     }
     return null;
   }
 
   /**
-   * 保存されているテクスチャ設定を 3D メッシュ（共有マテリアル）へ復元
+   * テクスチャIDから THREE.Texture を解決（プリセットまたはカスタムテクスチャ・後方互換）
+   */
+  public async resolveTexture(textureId: string): Promise<THREE.Texture | null> {
+    const texSet = await this.resolveTextureSet(textureId);
+    return texSet?.left.map || null;
+  }
+
+  /**
+   * 保存されているテクスチャ設定を 3D メッシュ（単一または左右 2 マテリアル）へ復元
    */
   public async restoreFingerTextures(): Promise<void> {
     if (!this.loadedNailAssets) return;
     const texId = this.$store.state.nail?.selectedTextureId || 'cheek';
-    const texture = await this.resolveTexture(texId);
-    if (texture) {
-      this.nailModelLoader.applyLoadedTextureToAll(this.loadedNailAssets, texture);
+    const textureSet = await this.resolveTextureSet(texId);
+    if (textureSet) {
+      this.nailModelLoader.applyTextureSetToAll(this.loadedNailAssets, textureSet);
     }
   }
 
   /**
-   * テクスチャを切り替える（全ネイル共有マテリアルへ反映）
+   * テクスチャを切り替える（単一または左右 2 マテリアルへ反映）
    */
   public async changeTexture(textureId: string): Promise<void> {
     if (!this.loadedNailAssets) return;
-    const texture = await this.resolveTexture(textureId);
-    if (!texture) {
+    const textureSet = await this.resolveTextureSet(textureId);
+    if (!textureSet) {
       console.warn(`[ThreeCanvas] Texture not found for id: ${textureId}`);
       return;
     }
 
-    this.nailModelLoader.applyLoadedTextureToAll(this.loadedNailAssets, texture);
+    this.nailModelLoader.applyTextureSetToAll(this.loadedNailAssets, textureSet);
     this.$store.commit('nail/setSelectedTextureId', textureId);
     this.$store.commit('nail/setAllFingerTextures', textureId);
   }
