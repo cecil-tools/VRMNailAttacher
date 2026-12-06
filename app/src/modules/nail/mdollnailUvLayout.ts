@@ -163,23 +163,46 @@ export const MDOLLNAIL_SHAPE_LAYOUTS: Record<MDollnailShape, MDollnailShapeLayou
 export const MDOLLNAIL_SHAPES: MDollnailShape[] = ['oval', 'natural', 'square', 'point'];
 
 /**
- * ファイル名から MDollnail の形状を推定
+ * 単一セグメント（ファイル名またはフォルダ名）から MDollnail の形状を推定
  */
-export function detectMDollnailShape(fileName: string): MDollnailShape | null {
-  const lower = fileName.toLowerCase();
-  if (/(^|[_\-\s])natural([_\-\s.]|$)/.test(lower) || lower.includes('natural')) {
+function matchShapeToken(text: string): MDollnailShape | null {
+  const lower = text.toLowerCase();
+  if (/(^|[_\-\s/\\])natural([_\-\s./\\]|$)/.test(lower) || lower.includes('natural')) {
     return 'natural';
   }
-  if (/(^|[_\-\s])oval([_\-\s.]|$)/.test(lower) || lower.includes('oval')) {
+  if (/(^|[_\-\s/\\])oval([_\-\s./\\]|$)/.test(lower) || lower.includes('oval')) {
     return 'oval';
   }
-  if (/(^|[_\-\s])point([_\-\s.]|$)/.test(lower) || lower.includes('point')) {
+  if (/(^|[_\-\s/\\])point([_\-\s./\\]|$)/.test(lower) || lower.includes('point')) {
     return 'point';
   }
-  if (/(^|[_\-\s])square([_\-\s.]|$)/.test(lower) || lower.includes('square')) {
+  if (/(^|[_\-\s/\\])square([_\-\s./\\]|$)/.test(lower) || lower.includes('square')) {
     return 'square';
   }
   return null;
+}
+
+/**
+ * ファイル名またはアセットパスから MDollnail の形状を推定
+ * （ファイル名を優先し、見つからない場合は親フォルダパスから推定）
+ */
+export function detectMDollnailShape(pathOrFileName: string): MDollnailShape | null {
+  const normalized = pathOrFileName.replace(/\\/g, '/');
+  const lastSlash = normalized.lastIndexOf('/');
+  if (lastSlash >= 0) {
+    const fileOnly = normalized.slice(lastSlash + 1);
+    const fromFile = matchShapeToken(fileOnly);
+    if (fromFile) return fromFile;
+    const dirPart = normalized.slice(0, lastSlash);
+    // 深い階層のフォルダ名から優先して探索
+    const segments = dirPart.split('/').reverse();
+    for (const seg of segments) {
+      const fromSeg = matchShapeToken(seg);
+      if (fromSeg) return fromSeg;
+    }
+    return null;
+  }
+  return matchShapeToken(normalized);
 }
 
 /**
@@ -197,11 +220,19 @@ export function detectMDollnailMapKind(fileName: string): MDollnailMapKind {
 }
 
 /**
+ * ファイル名が .unitypackage かどうかを判定
+ */
+export function isUnityPackageFile(fileName: string): boolean {
+  return fileName.toLowerCase().endsWith('.unitypackage');
+}
+
+/**
  * ファイル名から MDollnail 形式らしいファイルかどうかを判定
  */
 export function isLikelyMDollnailFileName(fileName: string): boolean {
   const lower = fileName.toLowerCase();
   return (
+    isUnityPackageFile(lower) ||
     lower.includes('mdoll') ||
     lower.includes('md_nail') ||
     lower.includes('maintex') ||

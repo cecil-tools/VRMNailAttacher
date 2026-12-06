@@ -85,7 +85,7 @@
           ref="fileInput"
           type="file"
           class="file-input-hidden"
-          accept="image/png,image/jpeg,image/webp"
+          accept="image/png,image/jpeg,image/webp,.unitypackage"
           multiple
           @change="onFileSelected"
         />
