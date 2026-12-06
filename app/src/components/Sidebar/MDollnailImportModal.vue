@@ -1,6 +1,11 @@
 <template>
   <div v-if="visible" class="mdoll-modal-overlay" @click.self="closeModal">
-    <div class="mdoll-modal" role="dialog" aria-modal="true">
+    <div
+      class="mdoll-modal"
+      :class="{ 'mdoll-modal--package': !!parsedPackage }"
+      role="dialog"
+      aria-modal="true"
+    >
       <!-- ヘッダー -->
       <div class="mdoll-modal__header">
         <div class="mdoll-modal__title-wrap">
@@ -14,7 +19,7 @@
       <div class="mdoll-modal__body">
         <p class="mdoll-modal__desc">{{ $t('texture.mdollModalDesc') }}</p>
 
-        <!-- マルチファイルドロップゾーン -->
+        <!-- マルチファイル / .unitypackage ドロップゾーン -->
         <div
           class="mdoll-dropzone"
           :class="{ 'mdoll-dropzone--dragover': isDragOver }"
@@ -27,7 +32,7 @@
             ref="multiFileInput"
             type="file"
             class="file-input-hidden"
-            accept="image/png,image/jpeg,image/webp"
+            accept="image/png,image/jpeg,image/webp,.unitypackage"
             multiple
             @change="onMultiFileSelected"
           />
@@ -35,6 +40,135 @@
           <div class="mdoll-dropzone__text">
             <span class="mdoll-dropzone__main">{{ $t('texture.mdollDropTitle') }}</span>
             <span class="mdoll-dropzone__sub">{{ $t('texture.mdollDropSub') }}</span>
+          </div>
+        </div>
+
+        <!-- .unitypackage 解析中ローディング -->
+        <div v-if="isParsingPackage" class="mdoll-loading">
+          <span class="mdoll-loading__spinner">⏳</span>
+          <span>{{ $t('texture.unityPkgParsing') }}</span>
+        </div>
+
+        <!-- .unitypackage 内テクスチャ一覧ブラウザ -->
+        <div v-if="parsedPackage" class="upkg-browser">
+          <div class="upkg-browser__header">
+            <div class="upkg-browser__title-row">
+              <span class="upkg-browser__pkg-badge">📦 .unitypackage</span>
+              <span class="upkg-browser__pkg-name" :title="parsedPackage.packageName">
+                {{ parsedPackage.packageName }}
+              </span>
+              <span class="upkg-browser__count">
+                {{ $t('texture.unityPkgFoundCount', { count: parsedPackage.textures.length }) }}
+              </span>
+            </div>
+            <button
+              type="button"
+              class="mdoll-mini-btn mdoll-mini-btn--clear"
+              :title="$t('texture.unityPkgClear')"
+              @click="clearPackage"
+            >
+              ✕
+            </button>
+          </div>
+
+          <p class="upkg-browser__hint">{{ $t('texture.unityPkgSelectHint') }}</p>
+
+          <!-- フィルタバー（形状タブ + マップ種別切替） -->
+          <div class="upkg-filters">
+            <div v-if="parsedPackage.detectedShapes.length > 0" class="upkg-shape-tabs">
+              <button
+                type="button"
+                class="upkg-chip"
+                :class="{ 'upkg-chip--active': pkgShapeFilter === 'all' }"
+                @click="pkgShapeFilter = 'all'"
+              >
+                {{ $t('texture.unityPkgFilterAll') }} ({{ countForShape('all') }})
+              </button>
+              <button
+                v-for="s in parsedPackage.detectedShapes"
+                :key="s"
+                type="button"
+                class="upkg-chip"
+                :class="{ 'upkg-chip--active': pkgShapeFilter === s }"
+                @click="pkgShapeFilter = s"
+              >
+                {{ s }} ({{ countForShape(s) }})
+              </button>
+            </div>
+
+            <div class="upkg-kind-toggle">
+              <button
+                type="button"
+                class="upkg-kind-btn"
+                :class="{ 'upkg-kind-btn--active': pkgKindFilter === 'maintex' }"
+                @click="pkgKindFilter = 'maintex'"
+              >
+                {{ $t('texture.unityPkgFilterMainOnly') }}
+              </button>
+              <button
+                type="button"
+                class="upkg-kind-btn"
+                :class="{ 'upkg-kind-btn--active': pkgKindFilter === 'all' }"
+                @click="pkgKindFilter = 'all'"
+              >
+                {{ $t('texture.unityPkgFilterAllMaps') }}
+              </button>
+            </div>
+          </div>
+
+          <!-- テクスチャサムネイル一覧グリッド -->
+          <div v-if="filteredPackageTextures.length > 0" class="upkg-grid">
+            <button
+              v-for="entry in filteredPackageTextures"
+              :key="entry.guid"
+              type="button"
+              class="upkg-card"
+              :class="{ 'upkg-card--selected': isPackageEntrySelected(entry) }"
+              :title="entry.assetPath"
+              @click="selectPackageEntry(entry)"
+            >
+              <div class="upkg-card__thumb">
+                <img :src="entry.thumbnailUrl" :alt="entry.fileName" loading="lazy" />
+                <span v-if="entry.shape" class="upkg-card__shape-tag">{{ entry.shape }}</span>
+                <span
+                  v-if="entry.mapKind !== 'maintex'"
+                  class="upkg-card__kind-tag"
+                  :class="`upkg-card__kind-tag--${entry.mapKind}`"
+                >
+                  {{ entry.mapKind === 'normal' ? 'NRM' : 'LAME' }}
+                </span>
+              </div>
+              <div class="upkg-card__info">
+                <span class="upkg-card__name">{{ entry.fileName }}</span>
+                <span class="upkg-card__size">{{ formatFileSize(entry.sizeBytes) }}</span>
+              </div>
+            </button>
+          </div>
+          <p v-else class="upkg-empty">{{ $t('texture.unityPkgNoMatch') }}</p>
+
+          <!-- 関連ラメマスク候補のワンクリック切替（複数候補がある場合） -->
+          <div v-if="companionLameMasks.length > 0 && selectedMainGuid" class="upkg-companions">
+            <span class="upkg-companions__label">{{ $t('texture.unityPkgCompanionLame') }}</span>
+            <div class="upkg-companions__chips">
+              <button
+                v-for="lame in companionLameMasks"
+                :key="lame.guid"
+                type="button"
+                class="upkg-chip upkg-chip--sm"
+                :class="{ 'upkg-chip--active': selectedLameGuid === lame.guid }"
+                @click="selectCompanionLame(lame)"
+              >
+                {{ lame.fileName }}
+              </button>
+              <button
+                type="button"
+                class="upkg-chip upkg-chip--sm"
+                :class="{ 'upkg-chip--active': !selectedLameGuid }"
+                @click="clearSlot('lamemask')"
+              >
+                {{ $t('texture.unityPkgNone') }}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -243,7 +377,7 @@
           <button
             type="button"
             class="mdoll-btn mdoll-btn--primary"
-            :disabled="!mainTexImg || isConverting"
+            :disabled="!mainTexImg || isConverting || isParsingPackage"
             @click="applyConversion"
           >
             {{ isConverting ? $t('texture.mdollConverting') : $t('texture.mdollApplyBtn') }}
@@ -263,12 +397,18 @@ import {
   MDollnailMapKind,
   MDOLLNAIL_SHAPES,
   detectMDollnailShape,
-  detectMDollnailMapKind
+  detectMDollnailMapKind,
+  isUnityPackageFile
 } from '@/modules/nail/mdollnailUvLayout';
 import {
   MDollnailTextureConverter,
   loadImageElement
 } from '@/modules/nail/MDollnailTextureConverter';
+import {
+  UnityPackageParser,
+  ParsedUnityPackage,
+  UnityPackageTextureEntry
+} from '@/modules/nail/UnityPackageParser';
 
 @Component
 export default class MDollnailImportModal extends Vue {
@@ -280,8 +420,18 @@ export default class MDollnailImportModal extends Vue {
 
   private isDragOver = false;
   private isConverting = false;
+  private isParsingPackage = false;
   private errorMessage = '';
   private activeSlotTarget: MDollnailMapKind = 'maintex';
+
+  // .unitypackage 展開状態
+  private parsedPackage: ParsedUnityPackage | null = null;
+  private pkgShapeFilter: MDollnailShape | 'all' = 'all';
+  private pkgKindFilter: 'maintex' | 'all' = 'maintex';
+  private selectedMainGuid: string | null = null;
+  private selectedNormalGuid: string | null = null;
+  private selectedLameGuid: string | null = null;
+  private companionLameMasks: UnityPackageTextureEntry[] = [];
 
   private mainTexFile: File | null = null;
   private normalFile: File | null = null;
@@ -311,6 +461,27 @@ export default class MDollnailImportModal extends Vue {
     return !!this.mainTexFile && !this.normalFile && !this.lameMaskFile;
   }
 
+  get filteredPackageTextures(): UnityPackageTextureEntry[] {
+    if (!this.parsedPackage) return [];
+    return this.parsedPackage.textures.filter((entry) => {
+      if (this.pkgShapeFilter !== 'all' && entry.shape !== this.pkgShapeFilter) {
+        return false;
+      }
+      if (this.pkgKindFilter === 'maintex' && entry.mapKind !== 'maintex') {
+        return false;
+      }
+      return true;
+    });
+  }
+
+  public beforeDestroy(): void {
+    this.disposeParsedPackage();
+    if (this.previewTimer !== null) {
+      window.clearTimeout(this.previewTimer);
+      this.previewTimer = null;
+    }
+  }
+
   @Watch('visible')
   private async onVisibleChange(val: boolean): Promise<void> {
     if (val) {
@@ -318,16 +489,34 @@ export default class MDollnailImportModal extends Vue {
       if (this.initialFiles && this.initialFiles.length > 0) {
         await this.ingestFiles(this.initialFiles);
       }
-    } else if (this.previewTimer !== null) {
-      window.clearTimeout(this.previewTimer);
-      this.previewTimer = null;
+    } else {
+      this.disposeParsedPackage();
+      if (this.previewTimer !== null) {
+        window.clearTimeout(this.previewTimer);
+        this.previewTimer = null;
+      }
     }
   }
 
+  private disposeParsedPackage(): void {
+    if (this.parsedPackage) {
+      this.parsedPackage.dispose();
+      this.parsedPackage = null;
+    }
+    this.selectedMainGuid = null;
+    this.selectedNormalGuid = null;
+    this.selectedLameGuid = null;
+    this.companionLameMasks = [];
+  }
+
   private resetState(): void {
+    this.disposeParsedPackage();
     this.isDragOver = false;
     this.isConverting = false;
+    this.isParsingPackage = false;
     this.errorMessage = '';
+    this.pkgShapeFilter = 'all';
+    this.pkgKindFilter = 'maintex';
     this.mainTexFile = null;
     this.normalFile = null;
     this.lameMaskFile = null;
@@ -349,6 +538,34 @@ export default class MDollnailImportModal extends Vue {
     this.$emit('close');
   }
 
+  public clearPackage(): void {
+    this.disposeParsedPackage();
+  }
+
+  public countForShape(shape: MDollnailShape | 'all'): number {
+    if (!this.parsedPackage) return 0;
+    return this.parsedPackage.textures.filter((entry) => {
+      if (shape !== 'all' && entry.shape !== shape) return false;
+      if (this.pkgKindFilter === 'maintex' && entry.mapKind !== 'maintex') return false;
+      return true;
+    }).length;
+  }
+
+  public isPackageEntrySelected(entry: UnityPackageTextureEntry): boolean {
+    return (
+      entry.guid === this.selectedMainGuid ||
+      entry.guid === this.selectedNormalGuid ||
+      entry.guid === this.selectedLameGuid
+    );
+  }
+
+  public formatFileSize(bytes: number): string {
+    if (bytes >= 1024 * 1024) {
+      return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    }
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+
   public triggerMultiFileInput(): void {
     if (this.multiFileInput) {
       this.multiFileInput.click();
@@ -366,9 +583,11 @@ export default class MDollnailImportModal extends Vue {
     if (kind === 'normal') {
       this.normalFile = null;
       this.normalImg = null;
+      this.selectedNormalGuid = null;
     } else if (kind === 'lamemask') {
       this.lameMaskFile = null;
       this.lameMaskImg = null;
+      this.selectedLameGuid = null;
     }
     this.schedulePreview();
   }
@@ -392,6 +611,9 @@ export default class MDollnailImportModal extends Vue {
   public async onSingleSlotSelected(e: Event): Promise<void> {
     const target = e.target as HTMLInputElement;
     if (target.files && target.files.length > 0) {
+      if (this.activeSlotTarget === 'maintex') this.selectedMainGuid = null;
+      if (this.activeSlotTarget === 'normal') this.selectedNormalGuid = null;
+      if (this.activeSlotTarget === 'lamemask') this.selectedLameGuid = null;
       await this.assignFileToSlot(target.files[0], this.activeSlotTarget);
       target.value = '';
     }
@@ -399,6 +621,14 @@ export default class MDollnailImportModal extends Vue {
 
   private async ingestFiles(files: File[]): Promise<void> {
     this.errorMessage = '';
+
+    // .unitypackage が含まれていれば展開してテクスチャ一覧を表示
+    const pkgFile = files.find((f) => isUnityPackageFile(f.name));
+    if (pkgFile) {
+      await this.loadUnityPackageFile(pkgFile);
+      return;
+    }
+
     const validTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
     const maxSize = 25 * 1024 * 1024;
 
@@ -425,6 +655,100 @@ export default class MDollnailImportModal extends Vue {
       this.shape = detectedShape;
     }
     this.renderPreview();
+  }
+
+  private async loadUnityPackageFile(file: File): Promise<void> {
+    const maxPkgSize = 200 * 1024 * 1024;
+    if (file.size > maxPkgSize) {
+      this.errorMessage = String(this.$t('texture.unityPkgErrorSize'));
+      return;
+    }
+
+    this.disposeParsedPackage();
+    this.isParsingPackage = true;
+    this.errorMessage = '';
+
+    try {
+      const parsed = await UnityPackageParser.parse(file);
+      if (parsed.textures.length === 0) {
+        parsed.dispose();
+        this.errorMessage = String(this.$t('texture.unityPkgErrorEmpty'));
+        return;
+      }
+
+      this.parsedPackage = parsed;
+      // 検出された形状があれば最初の形状（例: oval）を初期選択し、一覧を見やすくする
+      this.pkgShapeFilter = parsed.detectedShapes.length > 0 ? parsed.detectedShapes[0] : 'all';
+      const hasMainTex = parsed.textures.some((t) => t.mapKind === 'maintex');
+      this.pkgKindFilter = hasMainTex ? 'maintex' : 'all';
+    } catch (err: any) {
+      console.error('[MDollnailImportModal] unitypackage parse error:', err);
+      this.errorMessage = err?.message || String(this.$t('texture.unityPkgErrorParse'));
+    } finally {
+      this.isParsingPackage = false;
+    }
+  }
+
+  /**
+   * パッケージ一覧からテクスチャを選択した際の処理
+   * - maintex の場合：メインへセット＋形状自動設定＋同フォルダ／同形状の normal・lamemask を自動ペアリング
+   * - normal / lamemask の場合：対応スロットへ個別反映
+   */
+  public async selectPackageEntry(entry: UnityPackageTextureEntry): Promise<void> {
+    this.errorMessage = '';
+    const file = UnityPackageParser.entryToFile(entry);
+
+    if (entry.mapKind === 'maintex') {
+      this.selectedMainGuid = entry.guid;
+      await this.assignFileToSlot(file, 'maintex', false);
+      if (entry.shape) {
+        this.shape = entry.shape;
+      }
+
+      // 関連する normal / lamemask を自動ペアリング
+      if (this.parsedPackage) {
+        const companions = UnityPackageParser.findCompanionMaps(this.parsedPackage.textures, entry);
+        if (companions.normals.length > 0) {
+          const norm = companions.normals[0];
+          this.selectedNormalGuid = norm.guid;
+          await this.assignFileToSlot(UnityPackageParser.entryToFile(norm), 'normal', false);
+        } else {
+          this.normalFile = null;
+          this.normalImg = null;
+          this.selectedNormalGuid = null;
+        }
+
+        this.companionLameMasks = companions.lameMasks;
+        if (companions.lameMasks.length > 0) {
+          const lame = companions.lameMasks[0];
+          this.selectedLameGuid = lame.guid;
+          await this.assignFileToSlot(UnityPackageParser.entryToFile(lame), 'lamemask', false);
+        } else {
+          this.lameMaskFile = null;
+          this.lameMaskImg = null;
+          this.selectedLameGuid = null;
+        }
+      }
+
+      this.renderPreview();
+      return;
+    }
+
+    if (entry.mapKind === 'normal') {
+      this.selectedNormalGuid = entry.guid;
+      await this.assignFileToSlot(file, 'normal', true);
+      return;
+    }
+
+    if (entry.mapKind === 'lamemask') {
+      this.selectedLameGuid = entry.guid;
+      await this.assignFileToSlot(file, 'lamemask', true);
+    }
+  }
+
+  public async selectCompanionLame(lame: UnityPackageTextureEntry): Promise<void> {
+    this.selectedLameGuid = lame.guid;
+    await this.assignFileToSlot(UnityPackageParser.entryToFile(lame), 'lamemask', true);
   }
 
   private async assignFileToSlot(
@@ -460,8 +784,9 @@ export default class MDollnailImportModal extends Vue {
   private formatDisplayName(fileName: string): string {
     const base = fileName.replace(/\.[^/.]+$/, '');
     const cleaned = base
-      .replace(/[_-]?maintex\d*/i, '')
+      .replace(/[_-]?maintex/i, ' ')
       .replace(/[_-]+/g, ' ')
+      .replace(/\s+/g, ' ')
       .trim();
     return cleaned || base;
   }
@@ -609,6 +934,11 @@ export default class MDollnailImportModal extends Vue {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  transition: max-width 0.2s ease;
+
+  &--package {
+    max-width: 740px;
+  }
 
   &__header {
     display: flex;
@@ -732,6 +1062,278 @@ export default class MDollnailImportModal extends Vue {
   &__sub {
     font-size: 10px;
     color: $text-muted;
+  }
+}
+
+.mdoll-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  background: rgba(255, 117, 151, 0.08);
+  border: 1px solid rgba(255, 117, 151, 0.25);
+  border-radius: $radius-md;
+  font-size: 12px;
+  font-weight: 600;
+  color: $accent-pink;
+
+  &__spinner {
+    font-size: 14px;
+  }
+}
+
+/* .unitypackage テクスチャブラウザ */
+.upkg-browser {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: $bg-tertiary;
+  border: 1px solid rgba(255, 117, 151, 0.3);
+  border-radius: $radius-md;
+
+  &__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  &__title-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  &__pkg-badge {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(147, 112, 219, 0.16);
+    color: #6b4cb8;
+    flex-shrink: 0;
+  }
+
+  &__pkg-name {
+    font-size: 12px;
+    font-weight: 700;
+    color: $text-primary;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &__count {
+    font-size: 10px;
+    font-weight: 600;
+    color: $text-muted;
+    flex-shrink: 0;
+  }
+
+  &__hint {
+    margin: 0;
+    font-size: 10px;
+    color: $text-secondary;
+  }
+}
+
+.upkg-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.upkg-shape-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.upkg-chip {
+  padding: 4px 8px;
+  font-size: 10px;
+  font-weight: 600;
+  border: 1px solid $border-subtle;
+  border-radius: $radius-full;
+  background: #ffffff;
+  color: $text-secondary;
+  cursor: pointer;
+  transition: all $transition-fast;
+
+  &:hover {
+    border-color: $border-medium;
+    color: $text-primary;
+  }
+
+  &--active {
+    background: rgba(255, 117, 151, 0.14);
+    border-color: $accent-pink;
+    color: $accent-pink;
+  }
+
+  &--sm {
+    padding: 3px 7px;
+    font-size: 9px;
+  }
+}
+
+.upkg-kind-toggle {
+  display: inline-flex;
+  background: #ffffff;
+  border: 1px solid $border-subtle;
+  border-radius: $radius-sm;
+  padding: 2px;
+  gap: 2px;
+}
+
+.upkg-kind-btn {
+  padding: 3px 7px;
+  font-size: 10px;
+  font-weight: 600;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: $text-muted;
+  cursor: pointer;
+
+  &--active {
+    background: $accent-pink;
+    color: #ffffff;
+  }
+}
+
+.upkg-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.upkg-card {
+  display: flex;
+  flex-direction: column;
+  padding: 5px;
+  background: #ffffff;
+  border: 1.5px solid $border-subtle;
+  border-radius: $radius-sm;
+  cursor: pointer;
+  text-align: left;
+  transition: all $transition-fast;
+
+  &:hover {
+    border-color: $border-medium;
+    transform: translateY(-1px);
+    box-shadow: $shadow-sm;
+  }
+
+  &--selected {
+    border-color: $accent-pink;
+    box-shadow: 0 2px 10px rgba(255, 117, 151, 0.25);
+    background: rgba(255, 117, 151, 0.04);
+  }
+
+  &__thumb {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    border-radius: 4px;
+    overflow: hidden;
+    background: #141720;
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+  }
+
+  &__shape-tag {
+    position: absolute;
+    left: 4px;
+    bottom: 4px;
+    padding: 1px 5px;
+    font-size: 9px;
+    font-weight: 700;
+    border-radius: 3px;
+    background: rgba(20, 22, 32, 0.78);
+    color: #ffffff;
+  }
+
+  &__kind-tag {
+    position: absolute;
+    right: 4px;
+    top: 4px;
+    padding: 1px 4px;
+    font-size: 8px;
+    font-weight: 700;
+    border-radius: 3px;
+    color: #ffffff;
+
+    &--normal {
+      background: #5b6ee1;
+    }
+
+    &--lamemask {
+      background: #d9822b;
+    }
+  }
+
+  &__info {
+    display: flex;
+    flex-direction: column;
+    margin-top: 4px;
+    min-width: 0;
+  }
+
+  &__name {
+    font-size: 10px;
+    font-weight: 600;
+    color: $text-primary;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &__size {
+    font-size: 9px;
+    color: $text-muted;
+  }
+}
+
+.upkg-empty {
+  margin: 4px 0;
+  font-size: 11px;
+  color: $text-muted;
+  text-align: center;
+}
+
+.upkg-companions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed $border-subtle;
+
+  &__label {
+    font-size: 10px;
+    font-weight: 700;
+    color: $text-secondary;
+  }
+
+  &__chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
   }
 }
 
